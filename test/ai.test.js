@@ -104,3 +104,17 @@ test('bots take their turns after every human player', () => {
     assert.ok(!g.currentPlayer().bot);
   }
 });
+
+test('a badly hurt bot still walks home through harmless tunnels instead of freezing', () => {
+  for (let i = 0; i < 10; i++) {
+    const g = new Game('HURT');
+    g.addPlayer('Bot', { bot: true }); g.addPlayer('Other', { bot: true });
+    g.start();
+    const p = g.currentPlayer();
+    const [a, b] = g.board.tunnels.find(([x, y, o = {}]) => y !== 'start' && x !== 'start' && !o.monsters && !o.locked && g.board.connectedRooms(x).includes('start'));
+    p.room = b; p.damage = 8; p.artifacts = [10]; p.hand = [];
+    g.turn.boots = 4;
+    const act = nextAction(g, p);
+    assert.equal(act.type, 'move', `stuck at 8 damage in ${b} (next to ${a}): ${JSON.stringify(act)}`);
+  }
+});

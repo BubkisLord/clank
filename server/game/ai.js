@@ -149,6 +149,8 @@ function routeCosts(game, p, from, { reverse = false } = {}) {
         return out;
     };
     const risk = dragonRisk(game, p);
+    // badly hurt: a monster tunnel could knock this thief out, so route around it when there is another way
+    const monsterCost = p.damage >= HEALTH_MAX - 3 ? 40 : 1.3;
     while (todo.size) {
         let u = null;
         for (const id of todo) if (dist[id] !== undefined && (u === null || dist[id] < dist[u])) u = id;
@@ -158,7 +160,7 @@ function routeCosts(game, p, from, { reverse = false } = {}) {
             if (t.locked && !p.items.masterKey) continue;
             const room = game.board.room(reverse ? u : t.to);
             const swim = room.flooded && game.board.room(reverse ? t.to : u)?.flooded;
-            const c = (swim ? Math.max(2, t.boots || 1) : (t.boots || 1)) + (t.monsters || 0) * 1.3 + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
+            const c = (swim ? Math.max(2, t.boots || 1) : (t.boots || 1)) + (t.monsters || 0) * monsterCost + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
                 + dragonCost(game, p, room.id, risk); // keep clear of the hunting dragon
             if (dist[u] + c < (dist[t.to] ?? Infinity)) { dist[t.to] = dist[u] + c; prev[t.to] = u; }
         }
@@ -264,10 +266,14 @@ function chooseTarget(game, p) {
     return p.artifacts.length ? { room: 'start', why: 'escape' } : null;
 }
 
+// A move is safe if it costs no health, or leaves the thief out of knock-out range.
+// (Harmless moves must always be allowed, or a badly hurt thief freezes in place.)
+const safeMove = (p, m) => !m.damage || p.damage + m.damage < HEALTH_MAX - 2;
+
 // Pick the next room to walk into, or null.
 function chooseStep(game, p, L, target) {
     const lvl = levelOf(game, p), explore = paceOf(game).explore;
-    const ok = L.moves.filter((m) => m.ok && p.damage + m.damage < HEALTH_MAX - 2);
+    const ok = L.moves.filter((m) => m.ok && safeMove(p, m));
     if (!ok.length) return null;
     const toTarget = routeCosts(game, p, target.room, { reverse: true }).dist;
     const base = toTarget[p.room] ?? Infinity;
@@ -417,7 +423,7 @@ export function nextAction(game, p) {
     if (p.status === 'in' && (game.dragonToken?.room === p.room || (game.dragonToken?.target === p.room && risk8 > 0.4))) {
         const risk = risk8;
         const toT = target ? routeCosts(game, p, target.room, { reverse: true }).dist : {};
-        const out = L.moves.filter((m) => m.ok && p.damage + m.damage < HEALTH_MAX - 2)
+        const out = L.moves.filter((m) => m.ok && safeMove(p, m))
             .map((m) => ({ to: m.to, c: dragonCost(game, p, m.to, risk) + (toT[m.to] ?? 5) * 0.3 + m.damage * 2 }))
             .sort((a, b) => a.c - b.c)[0];
         if (out) return { type: 'move', to: out.to };

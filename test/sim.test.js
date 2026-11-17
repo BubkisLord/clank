@@ -1,4 +1,5 @@
 // Random-play simulation: bots take random legal actions until the game ends.
+import { rand } from './seed.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../server/game/engine.js';
@@ -8,7 +9,7 @@ function randomTurn(g, p) {
   while (g.phase === 'playing' && g.currentPlayer() === p && g.turn && steps++ < 200) {
     if (g.pending) {
       const opts = g.pending.options;
-      g.act(p.id, { type: 'resolve', value: opts[Math.floor(Math.random() * opts.length)].value });
+      g.act(p.id, { type: 'resolve', value: opts[Math.floor(rand() * opts.length)].value });
       continue;
     }
     if (p.hand.length) { g.act(p.id, { type: 'play', uid: p.hand[0].uid }); continue; }
@@ -24,8 +25,8 @@ function randomTurn(g, p) {
     for (const r of L.teleports) actions.push({ type: 'teleport', to: r });
     for (const it of L.canBuy) actions.push({ type: 'buy', item: it });
     for (const s of p.secrets) actions.push({ type: 'useSecret', uid: s.uid });
-    if (actions.length === 0 || Math.random() < 0.15) { g.act(p.id, { type: 'endTurn' }); break; }
-    const a = actions[Math.floor(Math.random() * actions.length)];
+    if (actions.length === 0 || rand() < 0.15) { g.act(p.id, { type: 'endTurn' }); break; }
+    const a = actions[Math.floor(rand() * actions.length)];
     try { g.act(p.id, a); } catch (e) { if (e.constructor.name !== 'GameError') throw e; }
   }
   while (g.phase === 'playing' && g.currentPlayer() === p && g.turn) {

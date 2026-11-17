@@ -13,6 +13,7 @@
 import { def, CARD_DEFS } from './cards/index.js';
 import { SECRET_DEFS } from './secrets.js';
 import { HEALTH_MAX, MARKET_PRICE } from './board.js';
+import { rand } from './util.js';
 
 export const BOT_NAMES = ['Sir Pilfer', 'Mags the Quiet', 'Old Rattlebag', 'Wren Lightfoot', 'Brother Snatch', 'Lady Gloves', 'Tobin Twelvetoes', 'Nix'];
 export const BOT_FIRST_NAMES = ['Sir', 'Old', 'Lady', 'Brother', 'Mags', 'Wren', 'Tobin', 'Nix', 'Thorin', 'Fiona', 'Garrick', 'Lydia', 'Roderick', 'Selene', 'Vex', 'Zara', 'Bram', 'Cora', 'Dorian', 'Elara', 'Finn', 'Gideon', 'Harlow', 'Isolde', 'Jasper', 'Kael', 'Lyra', 'Milo', 'Niamh', 'Orin', 'Peregrine', 'Quinn', 'Rhiannon', 'Soren', 'Tamsin', 'Ulric', 'Vesper', 'Wrenna', 'Xander', 'Yara', 'Zephyr'];
@@ -56,7 +57,7 @@ export const PACES = {
     patient: { label: 'Patient', styles: ['builder', 'balanced', 'greedy'], haste: 0.25, build: 0, explore: true, linger: 16, calm: 7 },
 };
 
-const between = ([a, b]) => a + Math.random() * (b - a);
+const between = ([a, b]) => a + rand() * (b - a);
 
 // The per-bot profile stored on the player. Styles are dealt from the pace's pool so a table gets a mix.
 export function makeBotProfile(existingStyles = [], pace = 'mixed') {
@@ -64,7 +65,7 @@ export function makeBotProfile(existingStyles = [], pace = 'mixed') {
     const all = P.styles;
     const fresh = all.filter((s) => !existingStyles.includes(s));
     const pool = fresh.length ? fresh : all;
-    const style = pool[Math.floor(Math.random() * pool.length)];
+    const style = pool[Math.floor(rand() * pool.length)];
     const S = STYLES[style];
     return { style, risk: between(S.risk), buildRounds: Math.round(between(S.buildRounds)) + P.build };
 }
@@ -72,7 +73,7 @@ export function makeBotProfile(existingStyles = [], pace = 'mixed') {
 const styleOf = (p) => STYLES[p.bot?.style] || STYLES.balanced;
 const paceOf = (game) => PACES[game.options?.botPace] || PACES.mixed;
 const levelOf = (game, p) => LEVELS[p?.bot?.level || game.options?.botLevel] || LEVELS.medium;
-const jitter = (game, p) => (Math.random() - 0.5) * levelOf(game, p).noise;
+const jitter = (game, p) => (rand() - 0.5) * levelOf(game, p).noise;
 
 // ---------------- valuing cards ----------------
 function effectValue(list, ctx) {
@@ -312,7 +313,7 @@ const trashCandidates = (p) => [...p.hand, ...p.playArea, ...p.discard].filter((
 
 function resolvePrompt(game, p, pending) {
     const opts = pending.options;
-    if (levelOf(game, p).careless && Math.random() < 0.3) return { type: 'resolve', value: opts[Math.floor(Math.random() * opts.length)].value };
+    if (levelOf(game, p).careless && rand() < 0.3) return { type: 'resolve', value: opts[Math.floor(rand() * opts.length)].value };
     const title = (pending.title || '').toLowerCase();
     const ctx = context(game, p);
     const valueOf = (o) => (o.card ? cardValue(game, p, CARD_DEFS[o.card.id], ctx) : 0);
@@ -399,11 +400,11 @@ export function nextAction(game, p) {
 
     // 5. fight what is worth fighting
     const fights = L.fightable.map((i) => ({ i, v: cardValue(game, p, def(game.dungeonRow[i]), ctx) + jitter(game, p) })).sort((a, b) => b.v - a.v);
-    if (fights.length && fights[0].v > 0.5 && Math.random() >= lvl.slip) return { type: 'fight', slot: fights[0].i };
+    if (fights.length && fights[0].v > 0.5 && rand() >= lvl.slip) return { type: 'fight', slot: fights[0].i };
 
     // 6. spend skill
     const buys = buyOptions(game, p, L, ctx);
-    if (buys.length && Math.random() >= lvl.slip) {
+    if (buys.length && rand() >= lvl.slip) {
         const pick = buys.sort((a, b) => b.v - a.v || (b.d.cost || 0) - (a.d.cost || 0))[0];
         if (pick) return { type: 'acquire', slot: pick.slot };
     }

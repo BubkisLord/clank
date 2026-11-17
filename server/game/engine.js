@@ -1,5 +1,5 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
-import { uid, shuffle } from './util.js';
+import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
 import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
@@ -336,7 +336,7 @@ export class Game {
       const keys = Object.keys(this.bag).filter((k) => this.bag[k] > 0);
       const total = keys.reduce((s, k) => s + this.bag[k], 0);
       if (total === 0) break;
-      let r = Math.floor(Math.random() * total);
+      let r = Math.floor(rand() * total);
       let key = keys[0];
       for (const k of keys) { if (r < this.bag[k]) { key = k; break; } r -= this.bag[k]; }
       this.bag[key]--;
@@ -422,7 +422,7 @@ export class Game {
       next = near.filter((id) => back[id] != null).sort((a, b) => back[a] - back[b])[0] || null;
     }
     if (!next && near.length) { // wander, but keep the same random choice until something changes
-      if (!near.includes(d.next) || d.next === d.room) { const fresh = near.filter((id) => id !== d.prev); const pool = fresh.length ? fresh : near; d.next = pool[Math.floor(Math.random() * pool.length)]; }
+      if (!near.includes(d.next) || d.next === d.room) { const fresh = near.filter((id) => id !== d.prev); const pool = fresh.length ? fresh : near; d.next = pool[Math.floor(rand() * pool.length)]; }
       next = d.next;
     }
     d.next = next;
@@ -646,7 +646,7 @@ export class Game {
   takeRoomSecret(p, rid) {
     const rs = this.rooms[rid];
     if (rs.majorSecret) { const s = rs.majorSecret; rs.majorSecret = null; this.takeSecret(p, s); return true; }
-    if (rs.minorSecrets.length) { const i = Math.floor(Math.random() * rs.minorSecrets.length); const [s] = rs.minorSecrets.splice(i, 1); this.takeSecret(p, s); return true; }
+    if (rs.minorSecrets.length) { const i = Math.floor(rand() * rs.minorSecrets.length); const [s] = rs.minorSecrets.splice(i, 1); this.takeSecret(p, s); return true; }
     return false;
   }
 

@@ -1,3 +1,4 @@
+import { makeRng, rand } from './util.js';
 // Board definitions: a rule-based random dungeon generator. Coordinates are in the board's geometry
 // space (width x height) used by the client to draw the map.
 // Room features: start, crystal, market, fountain, monkeyShrine, artifact (value),
@@ -84,13 +85,7 @@ const NAMES = {
   artifact: { 5: 'Armory', 7: 'Treasury Vault', 10: 'Forgotten Vault', 15: 'Dragon Hoard', 20: 'Golem Workshop', 25: 'Troll Den', 30: "Dragon’s Nest" },
 };
 
-export function makeRng(seed) {
-  // mulberry32
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-export function generateBoard(seed = Math.floor(Math.random() * 2 ** 31)) {
+export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
   const rnd = makeRng(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const take = (arr) => arr.splice(Math.floor(rnd() * arr.length), 1)[0];
@@ -274,7 +269,7 @@ export function generateBoard(seed = Math.floor(Math.random() * 2 ** 31)) {
 // Sunken Treasures: flood a few rooms in the Depths, in two or three small connected pools.
 // Returns a new Board; the original is never changed in place.
 // Crystal Caves, Markets and the start never flood.
-export function floodBoard(board, rnd = Math.random) {
+export function floodBoard(board, rnd = rand) {
   const rooms = board.rooms.map((r) => ({ ...r }));
   const byId = Object.fromEntries(rooms.map((r) => [r.id, r]));
   const ok = (r) => r && r.depths && !r.start && !r.crystal && !r.market && !r.flooded;

@@ -1,4 +1,5 @@
 // Custom decks: validation, registering their cards, playing a game with one, and saving them to disk.
+import './seed.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

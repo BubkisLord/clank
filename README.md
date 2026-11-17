@@ -28,6 +28,13 @@ npm test
 Runs random-play simulations (bots take random legal actions for 2–4 players) and checks the
 engine's invariants: games end, cube accounting stays consistent, deck has 100 cards.
 
+Every test file seeds the engine's random source (`seedRandom` in `server/game/util.js`), so dungeons,
+shuffles and bot choices replay exactly. A failing file prints its seed; rerun it with that seed:
+
+```bash
+SEED=12345 node --test test/rules.test.js
+```
+
 ## Layout
 
 ```

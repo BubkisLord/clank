@@ -143,7 +143,9 @@ artifacts are taken with a button, as per the updated FAQ rule.
 The host can press **Add computer player** in the lobby to fill a seat with an AI thief
 (`server/game/ai.js`). It is a hand-written strategy rather than a trained neural network. Bots
 act about once every 0.85 seconds so you can watch them. Set the `BOT_DELAY` environment
-variable, in milliseconds, to change that. They pause while no human is connected.
+variable, in milliseconds, to change that. They pause while no human is connected. Once every
+person is out of the dungeon (escaped or knocked out), the bots play out the rest of the game at
+simulation speed and everyone goes straight to the results (not in tutorials).
 
 Each bot is dealt a play style, and a table gets a mix:
 

@@ -86,28 +86,60 @@ function broadcast(entry) {
 }
 
 // ---------------- computer players ----------------
+// One bot action (with a fallback if the bot's choice turns out illegal).
+function botStep(entry, bot) {
+  const { game } = entry;
+  const key = `${game.turnNumber}:${bot.id}`;
+  if (entry.botTurn !== key) { entry.botTurn = key; entry.botSteps = 0; }
+  let action = nextAction(game, bot);
+  if (action && ++entry.botSteps > 80 && !game.pending) action = { type: 'endTurn' }; // never loop forever
+  if (!action) return false;
+  try { game.act(bot.id, action); }
+  catch (e) {
+    console.warn(`bot ${bot.name} tried ${JSON.stringify(action)}: ${e.message}`);
+    try { if (game.pending?.pid === bot.id) game.act(bot.id, { type: 'resolve', value: game.pending.options[0].value }); else game.act(bot.id, { type: 'endTurn' }); }
+    catch (e2) { console.error('bot recovery failed', e2); return false; }
+  }
+  return true;
+}
+
+const actor = (game) => game.playerById(game.pending ? game.pending.pid : game.currentPlayer()?.id);
+
+// Once every person is out of the dungeon (escaped or knocked out), nobody is left to watch the bots
+// play: the rest of the game runs at simulation speed and everyone gets the final result.
+function onlyBotsLeft(game) {
+  return game.players.some((p) => !p.bot) && game.players.every((p) => p.bot || p.status !== 'in');
+}
+function fastForward(entry) {
+  const { game } = entry;
+  game.log('Every thief left in the dungeon is a bot: playing out the rest at full speed…');
+  let steps = 0;
+  while (game.phase === 'playing' && steps++ < 50000) {
+    const bot = actor(game);
+    if (!bot?.bot || !botStep(entry, bot)) break;
+  }
+  entry.lastActivity = Date.now();
+}
+
 function scheduleBots(entry) {
   const { game } = entry;
   if (entry.botTimer || game.phase !== 'playing' || entry.sockets.size === 0 || entry.hold) return; // pause when nobody is watching (or a tutorial is explaining)
-  const actorId = game.pending ? game.pending.pid : game.currentPlayer()?.id;
-  const bot = game.playerById(actorId);
+  const bot = actor(game);
   if (!bot?.bot) return;
+  if (onlyBotsLeft(game) && !entry.tutorial) {
+    // after a short pause, so the last thing that happened to the people can still be seen
+    entry.botTimer = setTimeout(() => {
+      entry.botTimer = null;
+      if (games.get(game.code) !== entry || game.phase !== 'playing') return;
+      fastForward(entry);
+      broadcast(entry);
+    }, BOT_DELAY);
+    return;
+  }
   entry.botTimer = setTimeout(() => {
     entry.botTimer = null;
     if (games.get(game.code) !== entry) return;
-    const key = `${game.turnNumber}:${bot.id}`;
-    if (entry.botTurn !== key) { entry.botTurn = key; entry.botSteps = 0; }
-    let action = nextAction(game, bot);
-    if (action && ++entry.botSteps > 80 && !game.pending) action = { type: 'endTurn' }; // never loop forever
-    if (action) {
-      try { game.act(bot.id, action); }
-      catch (e) {
-        console.warn(`bot ${bot.name} tried ${JSON.stringify(action)}: ${e.message}`);
-        try { if (game.pending?.pid === bot.id) game.act(bot.id, { type: 'resolve', value: game.pending.options[0].value }); else game.act(bot.id, { type: 'endTurn' }); }
-        catch (e2) { console.error('bot recovery failed', e2); }
-      }
-      entry.lastActivity = Date.now();
-    }
+    if (botStep(entry, bot)) entry.lastActivity = Date.now();
     broadcast(entry);
   }, (game.pending ? BOT_DELAY * 1.2 : BOT_DELAY) * (entry.tutorial ? 1.25 : 1));
 }

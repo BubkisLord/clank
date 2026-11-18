@@ -1,7 +1,7 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, publicRules } from './board.js';
+import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
 import { BASE_DECK, DECK_SETTINGS, MODIFIERS, cleanSettings, registerDeck } from './cards/decks.js';
@@ -369,7 +369,18 @@ export class Game {
     this.lastAttack = { seq: ++this.attackSeq, n, drawn, reason, hits: Object.entries(hit).map(([pid, dmg]) => ({ pid, dmg, doubled: !!doubled[pid] })) };
     this.attacks.push(this.lastAttack);
     if (this.attacks.length > 6) this.attacks.shift();
+    if (this.options.modifiers.caveIns && this.phase === 'playing') this.caveIn(this.lastAttack);
     if (this.dragonToken && this.phase === 'playing') this.dragonStep(); // the dragon lunges a room after every attack
+  }
+
+  // Cave-ins: every dragon attack shakes down one tunnel in the Depths, if one can go without cutting
+  // anyone off from the exit (see caveInCandidates in board.js). Collapsed tunnels are impassable.
+  caveIn(attack) {
+    const c = collapseTunnel(this.board, rand);
+    if (!c) return;
+    const [a, b] = c;
+    if (attack) attack.collapsed = { from: a, to: b };
+    this.log(`The ceiling gives way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} collapses!`);
   }
 
   // ---------------- Dragon Presence ----------------

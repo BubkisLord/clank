@@ -130,6 +130,9 @@ g[data-mv]:hover .room, g[data-tp]:hover .room { stroke:#fff; }
 .tunnel.footprints { stroke:#5ec8e8; stroke-dasharray:12 9; }
 .tunnel.monsters { stroke:#ff5a48; }
 .tunnel.shortcut { stroke:#ffd84d; stroke-dasharray:4 10; stroke-width:6.5; }
+.tunnel-collapsed .rubble-line { stroke:#5a4e44; stroke-width:5; stroke-dasharray:3 9; stroke-linecap:round; opacity:.75; }
+.tunnel-collapsed .rubble-bg { fill:#1a1410; stroke:#6a5a46; stroke-width:2; }
+.tunnel-collapsed .rubble-x { stroke:#a8957c; stroke-width:3.5; stroke-linecap:round; }
 .tlabel { font-size:15px; text-anchor:middle; pointer-events:none; fill:#f1e6cc; }
 .tlabel-bg { fill:#0d0a10; stroke:#8a7256; stroke-width:1.5; }
 #board marker path { fill:#e9a93c; }
@@ -340,6 +343,7 @@ table.score td:first-child, table.score th:first-child { text-align:left; font-f
 #banner b { font-size:32px; }
 #banner .hits { color:#ffd2b8; font-size:15px; font-family:var(--display); }
 #banner .hits em { font-style:normal; color:#fff; text-decoration:underline; }
+#banner .cavein { color:#d8c3a0; font-size:14px; }
 #banner.hurt { border-color:#ff3b2a; box-shadow:0 0 60px rgba(255,59,42,.85), 0 20px 50px rgba(0,0,0,.7); }
 #banner.show { animation:bannerIn .5s cubic-bezier(.2,1.4,.4,1), fade .6s ease-in 3.6s forwards; }
 #flash { position:fixed; inset:0; pointer-events:none; z-index:65; opacity:0; background:radial-gradient(ellipse at 50% 40%, rgba(255,120,40,.0) 30%, rgba(200,30,10,.55) 100%); }

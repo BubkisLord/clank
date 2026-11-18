@@ -290,7 +290,7 @@ function showNextBanner() {
   const name = (pid) => esc(state.players.find((p) => p.id === pid)?.name ?? '?');
   const hits = a.hits?.length ? a.hits.map((h) => `${h.pid === me ? '<em>You</em>' : name(h.pid)} take${h.pid === me ? '' : 's'} ${h.dmg} damage${h.doubled ? ' (doubled: the dragon is in the room)' : ''}`).join(' · ') : 'Nobody was hurt';
   const el = $('banner');
-  el.innerHTML = `<img src="assets/dragon.svg" alt=""><div><b>The dragon attacks!</b><span>${a.n} cube${a.n === 1 ? '' : 's'} drawn: ${a.drawn.map((c) => `<i style="background:${COLOR[c] || '#111'}"></i>`).join('') || 'the bag was empty'}</span><span class="hits">${hits}</span></div>`;
+  el.innerHTML = `<img src="assets/dragon.svg" alt=""><div><b>The dragon attacks!</b><span>${a.n} cube${a.n === 1 ? '' : 's'} drawn: ${a.drawn.map((c) => `<i style="background:${COLOR[c] || '#111'}"></i>`).join('') || 'the bag was empty'}</span><span class="hits">${hits}</span>${a.collapsed ? `<span class="cavein">A tunnel collapses between ${esc(room(a.collapsed.from)?.name ?? '?')} and ${esc(room(a.collapsed.to)?.name ?? '?')}</span>` : ''}</div>`;
   el.classList.toggle('hurt', !!a.hits?.some((h) => h.pid === me));
   el.classList.remove('hidden', 'show'); void el.offsetWidth; el.classList.add('show');
   const fl = $('flash'); fl.classList.remove('on'); void fl.offsetWidth; fl.classList.add('on');
@@ -487,6 +487,12 @@ function renderBoard() {
   const labels = [];
   for (const t of b.tunnels) {
     const a = room(t.from), c = room(t.to);
+    if (t.collapsed) { // Cave-ins: rubble, impassable for everyone
+      const p1 = edgePoint(a, c), p2 = edgePoint(c, a), mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+      s += `<g class="tunnel-collapsed"><title>Collapsed tunnel between ${a.name} and ${c.name}</title><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="rubble-line"/>`
+        + `<circle cx="${mx}" cy="${my}" r="13" class="rubble-bg"/><path d="M${mx - 6},${my - 6} L${mx + 6},${my + 6} M${mx + 6},${my - 6} L${mx - 6},${my + 6}" class="rubble-x"/></g>`;
+      continue;
+    }
     const cls = ['tunnel', t.locked ? 'locked' : '', t.boots ? 'footprints' : '', t.monsters ? 'monsters' : '', t.shortcut ? 'shortcut' : ''].join(' ');
     const label = [t.locked ? '🔒' : '', t.boots ? '👣' : '', t.monsters ? '⚔'.repeat(t.monsters) : ''].join('');
     const icons = [t.locked ? '🔒' : null, t.boots ? '👣' : null, ...Array(t.monsters || 0).fill('swords')].filter(Boolean);
@@ -567,7 +573,7 @@ function renderHud(moves, tele) {
     const coming = dt && dt.room !== mp.room && dt.target === mp.room ? '<div class="m hunt">🐉 The dragon heard noise in this room and is heading here.</div>' : '';
     const seen = dt?.next ? `<div class="m">🔮 The dragon will move to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}.</div>` : '';
     const hunt = !dt ? '' : dt.room === mp.room ? `<div class="m hunt">🐉 The dragon is in this room: its attacks hit you for double damage. Get away!${isMyTurn() && t?.fleeBoots ? ` (+${t.fleeBoots} Boot this turn to flee)` : ''}</div>`
-      : (b => b.tunnels.some((tn) => (tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room)))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
+      : (b => b.tunnels.some((tn) => !tn.collapsed && ((tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room))))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
     const air = isMyTurn() && t?.noAir ? `<div class="m air">🫧 Out of air: reach a dry room this turn${t.flags.waterBreathing ? ' (or not: you can breathe underwater)' : ' or take 1 damage'}</div>` : '';
     h += `<div class="hud"><div class="k">You are in</div><div class="v">${esc(r.name)}</div>${feats ? `<div class="m">${feats}</div>` : ''}${hunt}${coming}${scent}${seen}${air}</div>`;
   }

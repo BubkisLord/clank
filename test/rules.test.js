@@ -323,15 +323,22 @@ test('a deck with water cards floods part of the Depths; the base deck does not'
   assert.ok(!generateBoard().rooms.some((r) => r.flooded), 'flooding never touches the shared room list');
 });
 
-test('flooded rooms: swimming costs 2 boots, and staying under all turn costs 1 health unless a Mermaid helps', () => {
+test('flooded rooms: swimming costs 1 extra boot, and staying under all turn costs 1 health unless a Mermaid helps', () => {
   const g = setup();
   const p = cur(g);
   const ob = g.board;
   g.board = new Board({ rooms: ob.rooms.map((r) => ({ ...r })), tunnels: ob.tunnels, name: ob.name, geometry: ob.geometry }); // flood a copy, not the game's own rooms
-  const [a, b] = g.board.tunnels.find(([x, y]) => g.board.room(x).depths && g.board.room(y).depths && x !== 'start');
+  const swimFrom = (boots) => g.board.tunnels.find(([x, y, o = {}]) => g.board.room(x).depths && g.board.room(y).depths && !o.oneWay && !o.locked && !o.cart && (o.boots || 1) === boots);
+  const [a, b] = swimFrom(1);
   g.board.room(a).flooded = true; g.board.room(b).flooded = true;
   p.room = a;
   assert.equal(g.legalFor(p).moves.find((m) => m.to === b).cost, 2);
+  const deep = swimFrom(2); // a footprints tunnel stacks: 2 + 1
+  if (deep) {
+    const [c, d] = deep;
+    g.board.room(c).flooded = true; g.board.room(d).flooded = true;
+    assert.equal(g.moveCost(c, g.board.tunnelsFrom(c).find((t) => t.to === d)), 3);
+  }
   g.turn.noAir = true;
   p.hand = [];
   const dmg = p.damage;

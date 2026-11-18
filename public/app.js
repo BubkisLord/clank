@@ -157,7 +157,7 @@ $('name').onchange = () => localStorage.setItem('clank:name', $('name').value);
 // Map modifiers: the host switches them on in the lobby (a deck can switch them on by default)
 const MODIFIERS = [
   ['caveIns', 'Cave-ins', 'Every dragon attack brings down a tunnel in the Depths. The way home can close behind you, though never completely.'],
-  ['flooding', 'Flooded rooms', 'About a third of the Depths is flooded. Swimming between flooded rooms costs 2 Boots, and you must reach a dry room each turn or take 1 damage.'],
+  ['flooding', 'Flooded rooms', 'About a third of the Depths is flooded. Swimming between flooded rooms costs 1 extra Boot, and you must reach a dry room each turn or take 1 damage.'],
   ['mineCarts', 'Mine carts', 'A few cart tracks link distant rooms. Ride one for 1 Boot, but the rattle makes 2 Clank!.'],
   ['darkness', 'Darkness', 'The Depths are dark: you only see the room you are in and the rooms next to it, and remember what you saw.'],
 ];

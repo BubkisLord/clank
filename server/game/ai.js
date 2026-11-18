@@ -161,7 +161,7 @@ function routeCosts(game, p, from, { reverse = false } = {}) {
             if (t.locked && !p.items.masterKey) continue;
             const room = game.board.room(reverse ? u : t.to);
             const swim = room.flooded && game.board.room(reverse ? t.to : u)?.flooded;
-            const c = (t.cart ? 1 + cartCost(game, p, room.id, risk) : (swim ? Math.max(2, t.boots || 1) : (t.boots || 1)) + (t.monsters || 0) * monsterCost) + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
+            const c = (t.cart ? 1 + cartCost(game, p, room.id, risk) : (t.boots || 1) + (swim ? 1 : 0) + (t.monsters || 0) * monsterCost) + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
                 + dragonCost(game, p, room.id, risk); // keep clear of the hunting dragon
             if (dist[u] + c < (dist[t.to] ?? Infinity)) { dist[t.to] = dist[u] + c; prev[t.to] = u; }
         }

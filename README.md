@@ -72,7 +72,7 @@ Every game uses a freshly generated dungeon and turns end automatically.
     collapses if every room can still reach the exit and be reached from it, with or without a
     Master Key. Mine cart rails never collapse. Collapses are public, even in Darkness.
   - *Flooded rooms*: about a third of the Depths floods (Sunken Treasures); swimming between flooded
-    rooms costs 2 Boots, and starting a turn underwater means reaching a dry room or taking 1 damage.
+    rooms costs 1 extra Boot, and starting a turn underwater means reaching a dry room or taking 1 damage.
   - *Mine carts*: two or three cart tracks link rooms at least three tunnels apart (usually one from
     the surface into the Depths). A ride costs 1 Boot whatever the hazards and makes 2 Clank!.
   - *Darkness*: in the Depths you see your own room and the rooms next to it; rooms you have seen

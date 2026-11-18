@@ -704,12 +704,12 @@ export class Game {
     this.see(p);
   }
 
-  // Sunken Treasures: swimming from one flooded room to another costs 2 boots.
+  // Sunken Treasures: swimming from one flooded room to another costs 1 extra boot.
   // Mine carts: a ride always costs 1 boot, whatever the rooms or the track.
   moveCost(from, tn) {
     if (tn.cart) return 1;
     const base = tn.boots || 1;
-    return this.board.room(from)?.flooded && this.board.room(tn.to)?.flooded ? Math.max(2, base) : base;
+    return this.board.room(from)?.flooded && this.board.room(tn.to)?.flooded ? base + 1 : base;
   }
 
   // ---------------- legal move computation (for the UI) ----------------

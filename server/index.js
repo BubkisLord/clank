@@ -9,6 +9,7 @@ import { randomCode } from './game/util.js';
 import { nextAction, BOT_NAMES } from './game/ai.js';
 import { listDecks, getDeck, saveDeck, deleteDeck } from './decks-store.js';
 import { DeckError } from './game/cards/decks.js';
+import { startTutorial } from './game/tutorial.js';
 
 const BOT_DELAY = Number(process.env.BOT_DELAY || 1700); // ms between bot actions, so people can follow along
 
@@ -56,7 +57,7 @@ const server = http.createServer((req, res) => {
     return res.end(STATIC_DATA);
   }
   if (url.pathname === '/api/games') {
-    const list = [...games.values()].filter((g) => g.game.phase === 'lobby').map((g) => ({ code: g.game.code, players: g.game.players.map((p) => p.name) }));
+    const list = [...games.values()].filter((g) => g.game.phase === 'lobby' && !g.tutorial).map((g) => ({ code: g.game.code, players: g.game.players.map((p) => p.name) }));
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(list));
   }
@@ -87,7 +88,7 @@ function broadcast(entry) {
 // ---------------- computer players ----------------
 function scheduleBots(entry) {
   const { game } = entry;
-  if (entry.botTimer || game.phase !== 'playing' || entry.sockets.size === 0) return; // pause when nobody is watching
+  if (entry.botTimer || game.phase !== 'playing' || entry.sockets.size === 0 || entry.hold) return; // pause when nobody is watching (or a tutorial is explaining)
   const actorId = game.pending ? game.pending.pid : game.currentPlayer()?.id;
   const bot = game.playerById(actorId);
   if (!bot?.bot) return;
@@ -108,7 +109,7 @@ function scheduleBots(entry) {
       entry.lastActivity = Date.now();
     }
     broadcast(entry);
-  }, game.pending ? BOT_DELAY * 1.2 : BOT_DELAY);
+  }, (game.pending ? BOT_DELAY * 1.2 : BOT_DELAY) * (entry.tutorial ? 1.25 : 1));
 }
 
 function attach(ws, entry, player) {
@@ -153,10 +154,29 @@ wss.on('connection', (ws) => {
           const code = String(msg.code || '').toUpperCase().trim();
           const entry = games.get(code);
           if (!entry) throw new GameError(`No game with code ${code}`);
+          if (entry.tutorial && !entry.game.players.some((x) => x.token && x.token === msg.token)) throw new GameError('That is someone\'s tutorial game');
           if (msg.token && entry.kicked.has(msg.token)) throw new GameError('You were removed from this game by the host');
           let p = msg.token ? entry.game.players.find((x) => x.token === msg.token) : null;
           if (!p) p = entry.game.addPlayer(msg.name);
           attach(ws, entry, p);
+          break;
+        }
+        case 'tutorial': { // a private practice game against one easy bot, started at once
+          let code = randomCode();
+          while (games.has(code)) code = randomCode();
+          const game = new Game(code);
+          const entry = { game, sockets: new Map(), kicked: new Set(), lastActivity: Date.now(), tutorial: true };
+          const p = game.addPlayer(msg.name);
+          startTutorial(game, String(msg.lesson || 'basics'), BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)]);
+          games.set(code, entry);
+          attach(ws, entry, p);
+          break;
+        }
+        case 'tutorialHold': { // the tutorial is showing an explanation: bots wait until it is read
+          const entry = games.get(ws.gameCode);
+          if (!entry?.tutorial) break;
+          entry.hold = !!msg.hold;
+          if (!entry.hold) scheduleBots(entry);
           break;
         }
         case 'start': {
@@ -234,7 +254,12 @@ wss.on('connection', (ws) => {
           broadcast(entry);
           break;
         }
-        case 'leave': detach(ws); ws.gameCode = null; break;
+        case 'leave': {
+          const entry = games.get(ws.gameCode);
+          detach(ws); ws.gameCode = null;
+          if (entry?.tutorial) { clearTimeout(entry.botTimer); games.delete(entry.game.code); } // nobody else can join it
+          break;
+        }
         default: break;
       }
     } catch (e) {

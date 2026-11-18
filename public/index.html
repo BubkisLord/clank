@@ -32,12 +32,14 @@
       <div id="rejoin" class="hidden row"></div>
       <div id="openGames"></div>
       <p id="lobbyError" class="error"></p>
+      <button id="learnBtn" class="learn-btn" title="Learn the game in a guided match against an easy bot">🎓 Learn to play <span class="muted">— a guided game, plus lessons on each modifier</span></button>
       <button id="workshopBtn" class="workshop-btn" title="Clone and edit decks, or create new cards">🛠 Deck Workshop <span class="muted">— clone decks, edit and invent cards</span></button>
     </div>
   </section>
 
   <!-- Waiting room -->
   <section id="waiting" class="screen hidden">
+    <button id="waitLeave" class="back-btn" title="Leave this heist and go back to the main menu">← Main menu</button>
     <button class="theme-btn" data-theme-toggle title="Switch between dark and light (parchment) theme">☀</button>
     <div class="hero small">
       <h1 class="title">Heist <span id="waitCode"></span></h1>
@@ -160,7 +162,12 @@
   <div class="dl-tools"><input id="dlSearch" type="search" placeholder="Search cards…" aria-label="Search cards"><label class="ws-chk"><input type="checkbox" id="dlGone"> Show cards already out</label><span class="muted dl-note">Shuffled: the order is hidden</span></div>
   <div id="dlList"></div>
 </aside>
+<div id="tutMenu" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="tutMenuTitle"><div class="modal-box tut-menu"><h3><span id="tutMenuTitle">Learn to play</span><button id="tutMenuClose" class="defer" title="Close (Esc)">✕</button></h3><div id="tutMenuBody"></div></div></div>
+<div id="tutRing" class="hidden" aria-hidden="true"></div>
+<aside id="tutPanel" class="hidden" role="dialog" aria-live="polite" aria-labelledby="tutTitle"></aside>
+<button id="tutResume" class="hidden" title="Show the tutorial tips again">🎓 Tutorial</button>
 <script src="app.js"></script>
+<script src="tutorial.js"></script>
 <script src="decks.js"></script>
 </body>
 </html>

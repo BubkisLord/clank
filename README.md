@@ -19,6 +19,21 @@ other players open that URL, or the share link shown in the waiting room (`/?g=C
 - Reloading the page or losing the connection keeps your seat (per browser tab; a "Rejoin" button
   appears if you open the game link in a new tab).
 
+## Learn to play
+
+**🎓 Learn to play** on the main menu starts a private practice game against one easy, patient bot
+(`server/game/tutorial.js`). **How to Play** is a whole game taught step by step: your opening
+hands are stacked so the first two turns teach Skill, Boots, Clank! and buying, and later steps cover
+the bot's turn, artifacts, escaping and reshuffles. Optional lessons switch on one modifier each
+(Dragon Presence, Cave-ins, Flooded rooms, Mine carts, Darkness) with its add-on, and open with a
+short explanation. After the script ends, tips pop up the first time something new happens: a dragon
+attack, a monster you can fight, a secret, a market, the Depths, an artifact, the countdown, and so on.
+
+The overlay (`public/tutorial.js`) outlines the part of the screen it is talking about. While an
+explanation is open the bot waits (the client sends `tutorialHold`). Progress survives a page
+reload. Completed lessons get a tick in the lesson list. Tutorial games are hidden from the open
+games list and only their owner can join them.
+
 ## Tests
 
 ```bash
@@ -44,7 +59,8 @@ server/game/effects.js     Interpreter for declarative card/secret effects
 server/game/board.js       Map (rooms, tunnels), rage track, constants
 server/game/secrets.js     Major/Minor secret tokens (from the rulebook)
 server/game/cards/*.js     Card data — see cards/README.md to add cards
-public/                    Vanilla JS client (board SVG, hand, dungeon row, prompts)
+public/                    Vanilla JS client (board SVG, hand, dungeon row, prompts; tutorial.js)
+server/game/tutorial.js    Sets up tutorial games (one easy bot, stacked opening hand)
 test/sim.test.js           Random-play simulation
 ```
 

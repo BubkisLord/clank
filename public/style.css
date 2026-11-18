@@ -483,6 +483,7 @@ html.dark .pl .hp i.off { background:var(--stone-line); opacity:.7; }
 /* theme switch (top bar and lobby) */
 .theme-btn { flex:none; padding:5px 9px; font-size:15px; line-height:1; }
 #lobby .theme-btn, #waiting .theme-btn { position:fixed; top:14px; right:14px; z-index:5; }
+#waiting .back-btn { position:fixed; top:14px; left:14px; z-index:5; }
 @media (max-width: 900px) { #topbar .theme-btn { justify-self:end; } }
 
 /* ---------- text-only cards, printed-card look: flat colours, a thin inner frame, a solid title bar ---------- */
@@ -846,3 +847,64 @@ html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
 .ws-group:first-child { margin-top:0; }
 .ws-empty { font-size:12px; margin:0 0 4px; }
 .ws-type button { padding:3px 10px; font-size:12px; }
+
+/* ---------- tutorial ---------- */
+.learn-btn { display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; padding:11px 14px; font-size:14px;
+  background:linear-gradient(#3b5f3e, #1f3a24); border-color:#6f9a5e; }
+.learn-btn .muted { color:#cfe3bf; font-size:12px; }
+.tut-menu { width:min(640px, 100%); }
+.tut-menu button[data-lesson] { display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; width:100%;
+  background:linear-gradient(#f8efd9, #eadbb6); color:var(--parch-ink); border:1px solid #b99a66; box-shadow:0 2px 0 #b99a66; padding:12px 14px; }
+.tut-menu button[data-lesson]:hover { border-color:var(--gold-2); filter:none; background:linear-gradient(#fff6e0, #f0e1bd); }
+.tut-lesson-main { border-width:2px !important; border-color:var(--gold-2) !important; }
+.tut-l-name { font-family:var(--display); font-size:20px; letter-spacing:.5px; display:flex; align-items:center; gap:8px; }
+.tut-lesson-main .tut-l-name { font-size:24px; }
+.tut-l-about { font-family:var(--body); font-weight:normal; font-size:14px; letter-spacing:0; color:var(--parch-muted); line-height:1.3; }
+.tut-l-time { font-family:var(--caps); font-size:11px; color:var(--gold-2); text-transform:uppercase; }
+.tut-done { display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:var(--green); color:#fff; font-family:var(--body); font-size:13px; }
+.tut-sub { font-size:17px; color:var(--parch-ink); margin-top:4px; }
+.tut-sub .muted { color:var(--parch-muted); }
+.tut-mods { display:grid; grid-template-columns:repeat(auto-fill, minmax(220px, 1fr)); gap:10px; }
+
+#tutRing { position:fixed; z-index:60; pointer-events:none; border-radius:10px; border:2px solid var(--gold);
+  box-shadow:0 0 0 4px rgba(227,168,58,.25), 0 0 24px 4px rgba(227,168,58,.55); animation:tutPulse 1.6s ease-in-out infinite;
+  transition:left .25s ease, top .25s ease, width .25s ease, height .25s ease; }
+#tutRing.dim { box-shadow:0 0 0 4px rgba(227,168,58,.25), 0 0 24px 4px rgba(227,168,58,.55), 0 0 0 200vmax rgba(5,3,8,.55); }
+#tutRing.full { inset:0; border:none; border-radius:0; animation:none; box-shadow:none; background:rgba(5,3,8,.55); }
+@keyframes tutPulse { 50% { border-color:#ffd88a; box-shadow:0 0 0 7px rgba(227,168,58,.18), 0 0 34px 8px rgba(227,168,58,.6); } }
+#tutRing.dim:not(.full) { animation:none; }
+
+#tutPanel { position:fixed; z-index:61; width:min(360px, calc(100vw - 28px)); display:flex; flex-direction:column; gap:8px; padding:14px 16px 12px;
+  background:linear-gradient(#f6ecd4, #e6d5ae); color:var(--parch-ink); border-radius:8px; font-size:15px; line-height:1.4;
+  box-shadow:0 18px 50px rgba(0,0,0,.65), inset 0 0 0 1px #b99a66, inset 0 0 0 4px #efe2c3, inset 0 0 0 5px #b99a66;
+  transition:left .25s ease, top .25s ease; }
+#tutPanel.tut-in { animation:tutIn .22s ease-out; }
+@keyframes tutIn { from { opacity:0; transform:translateY(8px) scale(.98); } }
+#tutPanel.tut-tip { box-shadow:0 18px 50px rgba(0,0,0,.65), inset 0 0 0 1px #b99a66, inset 0 0 0 4px #efe2c3, inset 0 0 0 5px var(--gold-2); }
+.tut-head { display:flex; align-items:center; gap:8px; font-family:var(--caps); font-size:11px; color:var(--parch-muted); text-transform:uppercase; letter-spacing:.6px; }
+.tut-lesson { flex:1; }
+.tut-tip .tut-count { color:#2a1708; background:var(--gold); border-radius:4px; padding:1px 6px; }
+.tut-x { background:none; border:none; box-shadow:none; color:var(--parch-muted); padding:2px 6px; font-size:14px; }
+.tut-x:hover:not(:disabled) { color:var(--blood); filter:none; }
+.tut-bar { height:4px; border-radius:2px; background:rgba(0,0,0,.12); overflow:hidden; }
+.tut-bar i { display:block; height:100%; background:linear-gradient(90deg, var(--gold-2), var(--gold)); transition:width .3s ease; }
+#tutPanel h4 { font-size:23px; color:var(--parch-ink); line-height:1.1; }
+.tut-body p { margin:8px 0 0; }
+.tut-body em { font-style:italic; }
+.tut-k { font-family:var(--caps); font-size:12px; white-space:nowrap; background:rgba(0,0,0,.08); border-radius:4px; padding:0 4px; }
+.tut-foot { display:flex; align-items:center; justify-content:flex-end; gap:10px; margin-top:4px; }
+.tut-foot .defer { margin-right:auto; }
+.tut-hide, .tut-skip { background:none; border:none; box-shadow:none; color:var(--parch-muted); padding:4px 2px; text-decoration:underline; font-size:11px; }
+.tut-hide:hover:not(:disabled), .tut-skip:hover:not(:disabled) { color:var(--parch-ink); filter:none; }
+.tut-do { font-family:var(--caps); font-weight:700; font-size:12px; color:#2a1708; background:rgba(227,168,58,.35); border:1px dashed var(--gold-2); border-radius:6px; padding:6px 10px; }
+#tutPanel.docked { left:8px !important; right:8px; top:auto !important; bottom:calc(64px + env(safe-area-inset-bottom)); width:auto; max-height:45vh; overflow:auto; }
+#tutResume { position:fixed; z-index:61; right:14px; bottom:14px; border-radius:20px; padding:8px 14px; }
+@media (max-width:900px) { #tutResume { bottom:74px; } }
+html.dark .tut-menu button[data-lesson] { background:var(--stone-in); border-color:var(--stone-line); box-shadow:0 2px 0 var(--stone-edge); }
+html.dark .tut-menu button[data-lesson]:hover { background:var(--stone-in-2); border-color:var(--gold-2); }
+html.dark .tut-l-time { color:var(--stone-gold); }
+html.dark #tutPanel { background:linear-gradient(var(--stone-1), var(--stone-2)); box-shadow:0 18px 50px rgba(0,0,0,.7), inset 0 0 0 1px #6b5a3e, inset 0 0 0 4px var(--stone-1), inset 0 0 0 5px #6b5a3e; }
+html.dark #tutPanel.tut-tip { box-shadow:0 18px 50px rgba(0,0,0,.7), inset 0 0 0 1px #6b5a3e, inset 0 0 0 4px var(--stone-1), inset 0 0 0 5px var(--gold-2); }
+html.dark .tut-k { background:rgba(255,255,255,.08); }
+html.dark .tut-bar { background:rgba(255,255,255,.1); }
+html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); border-color:var(--gold); }

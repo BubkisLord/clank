@@ -112,6 +112,11 @@ function showTab(t) { const b = document.querySelector(`#tabbar [data-tab="${t}"
 $('createBtn').onclick = () => send({ type: 'create', name: $('name').value || 'Thief' });
 $('joinBtn').onclick = () => send({ type: 'join', code: $('code').value, name: $('name').value || 'Thief' });
 $('startBtn').onclick = () => send({ type: 'start' });
+$('waitLeave').onclick = async () => {
+  const host = state?.players?.[0]?.id === me, others = (state?.players || []).filter((p) => !p.bot && p.id !== me).length;
+  if (host && others && !await askConfirm('Leave this heist? The next player in the list becomes the host.', { ok: 'Leave' })) return;
+  leaveGame();
+};
 $('shareLink').onclick = async () => {
   const text = $('shareLink').textContent;
   try { await navigator.clipboard.writeText(text); }
@@ -126,6 +131,7 @@ $('shareLink').onclick = async () => {
 // ---------- leaving / dialogs ----------
 function leaveGame() {
   const code = state?.code;
+  window.tutorialEnd?.();
   send({ type: 'leave' });
   if (code) { sessionStorage.removeItem('clank:' + code); localStorage.removeItem('clank:' + code); }
   state = null; me = null; resultsDismissed = false; viewOwn = false;
@@ -368,6 +374,7 @@ function render() {
   }
   $('waiting').classList.add('hidden'); $('game').classList.remove('hidden');
   renderPlayers(); renderDragon(); renderBoard(); renderRow(); renderReserve(); renderMarket(); renderLog(); renderMe(); renderPrompt(); renderResults(); announce();
+  window.tutorialTick?.(); // the tutorial (tutorial.js) follows the game after every update
   if (pileOpen) { const pp = state.players.find((x) => x.id === pileOpen.pid); if (pp) showPile(pp, pileOpen.which); }
   if (!$('viewer').classList.contains('hidden')) { // keep an open player sheet live
     const box = $('viewer').querySelector('.modal-box'), y = box.scrollTop;
@@ -628,8 +635,8 @@ function renderBoard() {
     else if (m) title += m.ok ? ` — move (${m.cost} boot${m.cost > 1 ? 's' : ''}${m.monsters ? `, ${m.swordsUsed} sword(s) used, ${m.damage} damage` : ''})` : ` — ${m.reason}`;
     const rx = r.x - W / 2, ry = r.y - H / 2;
     // Darkness: a room never seen is a dark tile; a remembered one is dimmed, showing what was there when last seen
-    if (r.unknown) s += `<g ${click} class="unexplored"><title>${title}</title><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')} unknown"/><text x="${r.x}" y="${r.y + 12}" class="rname unknown">?</text></g>`;
-    else s += `<g ${click}${r.remembered ? ' class="remembered"' : ''}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
+    if (r.unknown) s += `<g ${click} data-room="${r.id}" class="unexplored"><title>${title}</title><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')} unknown"/><text x="${r.x}" y="${r.y + 12}" class="rname unknown">?</text></g>`;
+    else s += `<g ${click} data-room="${r.id}"${r.remembered ? ' class="remembered"' : ''}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
       <image href="assets/tiles/tile-${tileFor(r)}.jpg" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMid${tileFor(r) === 'flooded' ? 'YMax' : 'YMid'} slice" clip-path="url(#clip-${r.id})"/>
       ${r.flooded && tileFor(r) !== 'flooded' ? `<image href="assets/tiles/flood-overlay.png" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMidYMax slice" clip-path="url(#clip-${r.id})"/>` : ''}
       <rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')}${r.flooded ? ' flooded' : ''}"/>

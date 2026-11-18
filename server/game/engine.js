@@ -191,6 +191,8 @@ export class Game {
       this.rooms[r.id] = rs;
     }
     if (removed.length) this.log(`Artifacts removed for ${n} players: ${removed.join(', ')}`);
+    this.memory = {}; // Darkness: what each thief remembers of the Depths (see see())
+    if (this.options.modifiers.darkness) this.log('Darkness: the Depths are dark. You see only the room you are in and the rooms next to it, and remember what you saw.');
 
     // players: humans in random order, then the bots (also shuffled), so people always play first
     const humans = shuffle(this.players.filter((p) => !p.bot)), bots = shuffle(this.players.filter((p) => p.bot));
@@ -215,6 +217,7 @@ export class Game {
     this.dungeonDeck.push(...held);
     shuffle(this.dungeonDeck);
     for (const c of this.dungeonRow) if (c && def(c).arrive) this.queueBack(this.players[0], def(c).arrive, c);
+    for (const p of this.players) this.see(p);
     this.log(`Game started. ${this.players[0].name} goes first.`);
     this.beginTurn();
     this.process();
@@ -608,6 +611,7 @@ export class Game {
       this.log(`— ${p.name}'s turn —`);
       if (this.dragonToken?.room === p.room) { this.turn.boots += FLEE_BOOTS; this.turn.fleeBoots = FLEE_BOOTS; this.log(`${p.name} starts in the dragon's room and gets +${FLEE_BOOTS} Boot to flee`); }
       if (p.status === 'in' && this.board.room(p.room)?.flooded) { this.turn.noAir = true; this.log(`${p.name} is underwater: reach a dry room this turn or take 1 damage`); }
+      this.see(p);
       return;
     }
     this.checkGameEnd();
@@ -686,6 +690,7 @@ export class Game {
 
   enterRoom(p, rid, how = 'moves to') {
     const t = this.turn;
+    this.see(p); // Darkness: remember the rooms around the old room as they are when you leave them
     p.room = rid;
     const r = this.board.room(rid);
     this.log(`${p.name} ${how} ${r.name}`);
@@ -696,6 +701,7 @@ export class Game {
     const rs = this.rooms[rid];
     if (r.monkeyShrine && rs.monkeyIdols > 0) { rs.monkeyIdols--; p.monkeyIdols++; this.log(`${p.name} takes a Monkey Idol`); }
     else this.takeRoomSecret(p, rid);
+    this.see(p);
   }
 
   // Sunken Treasures: swimming from one flooded room to another costs 2 boots.
@@ -930,6 +936,61 @@ export class Game {
     this.process();
   }
 
+  // ---------------- Darkness (map modifier) ----------------
+  // A thief in the dungeon sees every surface room, their own room and the rooms next to it, and remembers
+  // each Depths room as it was when they last saw it. Thieves who are out, and everyone once the game is
+  // over, see everything. Only what players are told changes (stateFor, and the bots' knowledge): the
+  // rules do not, and adjacent rooms are always visible, so every move is fully informed.
+  // The rooms p can see right now, or null when p sees everything.
+  visibleRooms(p) {
+    if (!this.options.modifiers?.darkness || this.phase !== 'playing' || (p && p.status !== 'in')) return null;
+    const vis = new Set(this.board.rooms.filter((r) => !r.depths).map((r) => r.id));
+    if (p) { vis.add(p.room); for (const id of this.board.connectedRooms(p.room)) vis.add(id); }
+    return vis;
+  }
+
+  // Remember the Depths rooms p can see now, as they are now (a copy: later changes are not seen).
+  see(p) {
+    const vis = p && this.visibleRooms(p);
+    if (!vis) return;
+    const mem = (this.memory ||= {})[p.id] ||= {};
+    for (const id of vis) { const r = this.board.room(id); if (r?.depths) mem[id] = { room: { ...r }, rs: structuredClone(this.rooms[id]) }; }
+  }
+
+  // What p knows of a room's tokens: live when visible, the snapshot when remembered, null if never seen.
+  knownRoomState(p, rid, vis = this.visibleRooms(p)) {
+    if (!vis || vis.has(rid)) return this.rooms[rid];
+    return this.memory?.[p.id]?.[rid]?.rs ?? null;
+  }
+
+  // Has p ever seen this room (or can see it now)?
+  explored(p, rid, vis = this.visibleRooms(p)) { return !vis || vis.has(rid) || !!this.memory?.[p.id]?.[rid]; }
+
+  // Hide from `out` (a state built by stateFor) what `me` cannot see. Builds new objects, never
+  // touching the shared board or room state.
+  darkView(out, me) {
+    const vis = this.visibleRooms(me);
+    if (!vis) return out;
+    this.see(me);
+    const mem = (me && this.memory?.[me.id]) || {};
+    const known = (id) => vis.has(id) || !!mem[id];
+    const rooms = {};
+    const boardRooms = out.board.rooms.map((r) => {
+      if (vis.has(r.id)) { rooms[r.id] = this.rooms[r.id]; return r; }
+      if (mem[r.id]) { rooms[r.id] = mem[r.id].rs; return { ...mem[r.id].room, remembered: true }; }
+      return { id: r.id, x: r.x, y: r.y, depths: true, name: 'Unexplored', unknown: true };
+    });
+    // hazards (and anything else) on a tunnel between unseen rooms stay hidden; a cave-in is loud, everyone knows
+    const tunnels = out.board.tunnels.map((t) => (known(t.from) || known(t.to) ? t : { from: t.from, to: t.to, unknown: true, ...(t.collapsed ? { collapsed: true } : {}) }));
+    let dragonToken = out.dragonToken;
+    if (dragonToken) {
+      const d = this.dragonToken, seen = vis.has(d.room);
+      // its next room stays only when foreseen by a card (stateFor already limits that to the thief who played it)
+      dragonToken = { ...dragonToken, room: seen ? d.room : null, hidden: !seen || undefined, target: d.target && vis.has(d.target) ? d.target : null };
+    }
+    return { ...out, board: { ...out.board, rooms: boardRooms, tunnels }, rooms, dragonToken };
+  }
+
   // ---------------- public state ----------------
   static staticData() {
     return { cards: allPublicDefs(), secrets: publicSecretDefs(), rules: publicRules(), marketPrice: MARKET_PRICE, healthMax: HEALTH_MAX };
@@ -954,7 +1015,7 @@ export class Game {
     }));
     const base = { code: this.code, phase: this.phase, version: this.version, me: pid, players, logs: this.logs.slice(-80), options: this.options };
     if (this.phase === 'lobby') return base;
-    return {
+    return this.darkView({
       ...base,
       board: this.board.toJSON(),
       dungeonRow: this.dungeonRow.map((c) => (c ? cardView(c) : null)),
@@ -978,7 +1039,7 @@ export class Game {
         // foreseen next room: only for the thief who played a card that reveals it, during their turn
         next: me && me === this.currentPlayer() && this.turn?.flags.foreseeDragon ? this.dragonToken.next : undefined } : null,
       customCards: Object.fromEntries(this.customCards.map((id) => [id, publicDef(CARD_DEFS[id])])),
-    };
+    }, me);
   }
 }
 

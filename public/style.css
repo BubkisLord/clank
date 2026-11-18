@@ -140,6 +140,12 @@ g[data-mv]:hover .room, g[data-tp]:hover .room { stroke:#fff; }
 .tlabel { font-size:15px; text-anchor:middle; pointer-events:none; fill:#f1e6cc; }
 .tlabel-bg { fill:#0d0a10; stroke:#8a7256; stroke-width:1.5; }
 #board marker path { fill:#e9a93c; }
+/* Darkness: rooms never seen are dark tiles, remembered ones dimmed, unexplored tunnels faint */
+.room.unknown { fill:#0a080c; stroke:#3b3240; stroke-dasharray:6 5; }
+.rname.unknown { fill:#5d5263; font-size:34px; }
+g.remembered { opacity:.62; filter:saturate(.35) brightness(.85); }
+.tunnel.unknown { stroke:#6b5a48; stroke-width:4; opacity:.4; }
+.tunnel-bg.unknown { opacity:.5; }
 .pawn { stroke:#0d0a10; stroke-width:2; filter:drop-shadow(0 2px 2px rgba(0,0,0,.6)); }
 .pawn-ring { stroke-width:3; transform-box:fill-box; transform-origin:center; animation:ring 1.6s ease-out infinite; }
 @keyframes ring { from { transform:scale(1); opacity:.9; } to { transform:scale(2.4); opacity:0; } }

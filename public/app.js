@@ -515,11 +515,11 @@ function renderBoard() {
       continue;
     }
     const p1 = edgePoint(a, c), p2 = edgePoint(c, a);
-    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${a.name} ↔ ${c.name}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
+    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
     if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length });
   }
   for (const r of b.rooms) {
-    const rs = state.rooms[r.id];
+    const rs = state.rooms[r.id] || { minorSecrets: [] }; // Darkness: a room never seen has no tokens to show
     const cls = ['room', r.start ? 'start' : ''];
     const m = moves.get(r.id);
     let click = '';
@@ -542,11 +542,13 @@ function renderBoard() {
     if (r.fountain) info.push('Healing Fountain');
     if (r.flooded) info.push('🌊 Flooded');
     if (r.start) info.push('Exit');
-    let title = r.name;
+    let title = r.unknown ? 'Unexplored: you have not seen this part of the Depths' : r.remembered ? `Last seen: ${r.name} (it may have changed since)` : r.name;
     if (m?.cart) title += m.ok ? ` — ride the mine cart (1 boot, +${m.clank} Clank!)` : ` — ${m.reason}`;
     else if (m) title += m.ok ? ` — move (${m.cost} boot${m.cost > 1 ? 's' : ''}${m.monsters ? `, ${m.swordsUsed} sword(s) used, ${m.damage} damage` : ''})` : ` — ${m.reason}`;
     const rx = r.x - W / 2, ry = r.y - H / 2;
-    s += `<g ${click}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
+    // Darkness: a room never seen is a dark tile; a remembered one is dimmed, showing what was there when last seen
+    if (r.unknown) s += `<g ${click} class="unexplored"><title>${title}</title><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')} unknown"/><text x="${r.x}" y="${r.y + 12}" class="rname unknown">?</text></g>`;
+    else s += `<g ${click}${r.remembered ? ' class="remembered"' : ''}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
       <image href="assets/tiles/tile-${tileFor(r)}.jpg" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMid${tileFor(r) === 'flooded' ? 'YMax' : 'YMid'} slice" clip-path="url(#clip-${r.id})"/>
       ${r.flooded && tileFor(r) !== 'flooded' ? `<image href="assets/tiles/flood-overlay.png" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMidYMax slice" clip-path="url(#clip-${r.id})"/>` : ''}
       <rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')}${r.flooded ? ' flooded' : ''}"/>

@@ -90,6 +90,8 @@ function effectValue(list, ctx) {
         if (e.othersClank) v += 0.5;
         if (e.allClank) v -= 0.3;
         if (e.dragonAttack) v -= 1.5;
+        if (e.caveIn) v -= 0.3; // a random tunnel: as likely to block your own way home
+        if (e.clearRubble) v += 0.2;
         if (e.buyTomes) v += 2;
         if (e.skillPerClank) v += 1.5;
         if (e.replaceRow) v += 0.3;

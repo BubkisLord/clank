@@ -57,6 +57,7 @@ Effects are plain objects processed by `../effects.js`. Available keys:
 | `{ flag: 'foreseeDragon' }` | Dragon Presence: you see the dragon's next move this turn |
 | `{ flag: 'quietCarts' }` | Mine carts: rides make no Clank! this turn |
 | `{ clearRubble: true }` | Cave-ins: reopen every collapsed tunnel next to your room |
+| `{ caveIn: true }` | A random Depths tunnel collapses (never cutting anyone off), even without the Cave-ins modifier |
 | `{ returnToHand: true }` | put this card back into your hand (use in a `discard` slot) |
 | `{ fn: (game, player, card) => void }` | escape hatch for anything else |
 

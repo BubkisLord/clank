@@ -6,9 +6,11 @@ export default [
   { id: 'rock_grub', name: 'Rock Grub', kind: 'monster', set, qty: 2, swords: 2, dragon: true,
     text: 'Defeat: +2 Gold', defeat: [{ gold: 2 }] },
   { id: 'tremor', name: 'Tremor', kind: 'monster', set, qty: 1, swords: 3,
-    text: 'Arrive: the dragon attacks. Defeat: +3 Gold.', arrive: [{ dragonAttack: true }], defeat: [{ gold: 3 }] },
+    text: 'Arrive: a tunnel in the Depths caves in. Defeat: +3 Gold.', arrive: [{ caveIn: true }], defeat: [{ gold: 3 }] },
 
   // --- Devices ---
+  { id: 'explosives', name: 'Explosives', kind: 'device', set, qty: 2, cost: 3,
+    text: 'Use: +3 Gold. +2 Clank!. A tunnel in the Depths caves in.', use: [{ gold: 3, clank: 2 }, { caveIn: true }] },
   { id: 'support_beams', name: 'Support Beams', kind: 'device', set, qty: 1, cost: 2,
     text: 'Use: clear the rubble from collapsed tunnels next to your room. +1 Gold.', use: [{ gold: 1 }, { clearRubble: true }] },
 

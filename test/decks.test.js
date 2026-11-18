@@ -118,7 +118,7 @@ test('a game plays to the end with a custom deck, and clients get the custom car
 
 test('built-in add-ons hold the right cards, keep their ids and play to the end with the base deck', () => {
   const totals = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d.cards.reduce((s, c) => s + c.qty, 0)]));
-  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 8 });
+  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 10 });
   assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'addon', 'addon', 'addon', 'addon', 'addon']);
   for (const deck of BUILTIN_DECKS) {
     assert.deepEqual(registerDeck(deck).custom, [], `${deck.id}: every card is a known card`);

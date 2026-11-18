@@ -10,6 +10,7 @@ import { BASE_DECK, BUILTIN_BY_ID, cleanDeck, DeckError } from '../server/game/c
 import { EXPANSIONS } from '../server/game/cards/index.js';
 import { caveInCandidates, collapseTunnel } from '../server/game/board.js';
 import { makeCard } from '../server/game/cards/index.js';
+import { applyEffect } from '../server/game/effects.js';
 
 process.env.CLANK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'clank-addons-'));
 const store = await import('../server/decks-store.js');
@@ -120,4 +121,29 @@ test('Cave-ins add-on: clearing rubble reopens the collapsed tunnels next to you
   assert.ok(g.board.tunnelsFrom(a).some((t) => t.to === b) || g.board.tunnelsFrom(b).some((t) => t.to === a));
   assert.ok(!g.board.tunnels.some(([x, y, o]) => o?.collapsed && (x === a || y === a)));
   assert.ok(caveInCandidates(g.board).length > 0, 'the tunnel can collapse again later');
+});
+
+test('Cave-ins add-on: Explosives bring down a Depths tunnel when used, even with the Cave-ins modifier off', () => {
+  const g = lobby();
+  g.start();
+  assert.equal(g.options.modifiers.caveIns, false);
+  const p = g.currentPlayer();
+  g.dungeonRow[0] = makeCard('explosives');
+  g.turn.skill = 3;
+  const gold = p.gold;
+  g.act(p.id, { type: 'acquire', slot: 0 });
+  const down = g.board.tunnels.filter(([, , o]) => o?.collapsed);
+  assert.equal(down.length, 1);
+  assert.ok(down.every(([a, b]) => g.board.room(a).depths && g.board.room(b).depths));
+  assert.equal(p.gold, gold + 3);
+  assert.ok(g.logs.some((l) => /The ceiling gives way/.test(l.t)));
+});
+
+test('Cave-ins add-on: Tremor brings down a tunnel when it arrives instead of a dragon attack', () => {
+  const g = lobby();
+  g.start();
+  const attacks = g.attackSeq;
+  for (const e of BUILTIN_BY_ID['cave-ins'].cards.find((c) => c.id === 'tremor').arrive) applyEffect(g, g.currentPlayer(), e, null);
+  assert.equal(g.board.tunnels.filter(([, , o]) => o?.collapsed).length, 1);
+  assert.equal(g.attackSeq, attacks, 'no dragon attack');
 });

@@ -610,6 +610,7 @@ function renderBoard() {
       <circle cx="20.5" cy="20.5" r="1.4" fill="#f0b04a"/></g>
       <use href="#ic-sword1" transform="translate(24 0) scale(-1 1)"/></symbol>
     <symbol id="ic-foot" viewBox="0 0 24 24">${FOOT_ICON_INNER}</symbol>
+    <radialGradient id="lightPool"><stop offset="0" stop-color="#ffd877" stop-opacity=".55"/><stop offset=".55" stop-color="#ffb84a" stop-opacity=".22"/><stop offset="1" stop-color="#ff9a2a" stop-opacity="0"/></radialGradient>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3d4ad"/></marker>
   </defs>
   <rect x="0" y="${G.depthsY - 2}" width="${G.width}" height="4" fill="#0d0a10"/><rect x="0" y="${G.depthsY + 2}" width="${G.width}" height="1" fill="#6a5a46" opacity=".6"/>
@@ -658,7 +659,7 @@ function renderBoard() {
     const pick = mapPick();
     if (pick) {
       const i = pick.findIndex((o) => o.room === r.id);
-      if (i >= 0) { cls.push('can-pick'); click = `data-pick="${i}"`; }
+      if (i >= 0) { cls.push('can-pick', `pick-${pickKind()}`); click = `data-pick="${i}"`; }
     } else if (isMyTurn() && !state.pending) {
       if (teleportMode && tele.has(r.id)) { cls.push('can-teleport'); click = `data-tp="${r.id}"`; }
       else if (!teleportMode && m && m.ok) { cls.push('can-move'); click = `data-mv="${r.id}"`; }
@@ -682,6 +683,11 @@ function renderBoard() {
     if (m?.cart) title += m.ok ? ` — ride the mine cart (1 boot, +${m.clank} Clank!)` : ` — ${m.reason}`;
     else if (m) title += m.ok ? ` — move (${m.cost} boot${m.cost > 1 ? 's' : ''}${m.monsters ? `, ${m.swordsUsed} sword(s) used, ${m.damage} damage` : ''})` : ` — ${m.reason}`;
     const rx = r.x - W / 2, ry = r.y - H / 2;
+    // a room you can pick for a card (Light, Explosives, a secret next door) looks unlike a move: its own colour,
+    // a badge saying what picking it does, and for Light a pool of lantern light around it
+    const picking = click.startsWith('data-pick');
+    if (picking) title += ` — ${PICK_LOOK[pickKind()].verb}`;
+    if (picking && pickKind() === 'light') s += `<ellipse cx="${r.x}" cy="${r.y}" rx="${W * 0.85}" ry="${H * 1.25}" fill="url(#lightPool)" class="light-pool"/>`;
     // Darkness: a room never seen is a dark tile; a remembered one is dimmed, showing what was there when last seen
     if (r.unknown) s += `<g ${click} data-room="${r.id}" class="unexplored"><title>${title}</title><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')} unknown"/><text x="${r.x}" y="${r.y + 12}" class="rname unknown">?</text></g>`;
     else s += `<g ${click} data-room="${r.id}"${r.remembered ? ' class="remembered"' : ''}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
@@ -689,6 +695,7 @@ function renderBoard() {
       ${r.flooded && tileFor(r) !== 'flooded' ? `<image href="assets/tiles/flood-overlay.png" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMidYMax slice" clip-path="url(#clip-${r.id})"/>` : ''}
       <rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')}${r.flooded ? ' flooded' : ''}"/>
       <text x="${r.x}" y="${r.y + 6}" class="rname">${esc(r.name)}</text><text x="${r.x}" y="${r.y + 26}" class="rinfo">${info.join('   ')}</text></g>`;
+    if (picking) s += `<g class="pick-badge pick-${pickKind()}" pointer-events="none"><circle cx="${r.x}" cy="${ry}" r="15"/>${PICK_LOOK[pickKind()].icon(r.x, ry)}</g>`;
     if (state.dragonToken?.room === r.id) s += `<g class="dragon-token"><title>The dragon is here. It bites thieves it finds for 2 damage, and its attacks hit anyone in this room for double damage.</title><circle cx="${rx + W - 14}" cy="${ry + 4}" r="19"/><image href="assets/dragon.svg" x="${rx + W - 30}" y="${ry - 12}" width="32" height="32"/></g>`;
     if (state.dragonToken?.next && state.dragonToken.next === r.id && state.dragonToken.next !== state.dragonToken.room) s += `<g class="dragon-next"><title>Foreseen: the dragon moves here next</title><text x="${rx + 16}" y="${ry + H - 8}">🔮</text></g>`;
     if (state.dragonToken?.room !== r.id && state.dragonToken?.target === r.id) s += `<g class="dragon-ear"><title>The dragon heard Clank! here and is heading this way</title><text x="${rx + W - 14}" y="${ry + 10}">👂</text></g>`;
@@ -704,6 +711,7 @@ function renderBoard() {
     });
   }
   svg.innerHTML = s;
+  svg.classList.toggle('picking', !!mapPick());
   svg.querySelectorAll('[data-mv]').forEach((g) => { g.onclick = () => act({ type: 'move', to: g.dataset.mv }); });
   svg.querySelectorAll('[data-pick]').forEach((g) => { g.onclick = () => { const o = mapPick()?.[Number(g.dataset.pick)]; if (o) act({ type: 'resolve', value: o.value }); }; });
   svg.querySelectorAll('[data-tp]').forEach((g) => { g.onclick = () => { teleportMode = false; act({ type: 'teleport', to: g.dataset.tp }); }; });
@@ -999,6 +1007,13 @@ function renderMe() {
   for (const x of state.players) lastShuffles[x.id] = x.shuffles;
   $('tokens').querySelectorAll('[data-use]').forEach((b) => { b.onclick = () => act({ type: 'useSecret', uid: b.dataset.use }); });
 }
+// how each kind of room pick looks on the map: a badge icon (drawn centred on x, y) and what a click does
+const PICK_LOOK = {
+  light: { verb: 'shine your light here', icon: (x, y) => `<path d="M${x},${y - 9} C${x + 6},${y - 2} ${x + 6},${y + 3} ${x + 3},${y + 7} C${x + 1},${y + 9} ${x - 1},${y + 9} ${x - 3},${y + 7} C${x - 6},${y + 3} ${x - 5},${y - 2} ${x},${y - 9} Z" fill="#ffcf5a"/><path d="M${x},${y - 1} C${x + 3},${y + 2} ${x + 2},${y + 6} ${x},${y + 7} C${x - 2},${y + 6} ${x - 3},${y + 2} ${x},${y - 1} Z" fill="#fff6d2"/>` },
+  blast: { verb: 'bring down the tunnel to here', icon: (x, y) => `<polygon points="${Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8, d = i % 2 ? 4.5 : 10; return `${(x + d * Math.sin(a)).toFixed(1)},${(y - d * Math.cos(a)).toFixed(1)}`; }).join(' ')}" fill="#ff8a3c" stroke="#ffe08a" stroke-width="1"/>` },
+  room: { verb: 'take a secret from here', icon: (x, y) => `<polygon points="${Array.from({ length: 10 }, (_, i) => { const a = (i * Math.PI) / 5, d = i % 2 ? 4 : 9.5; return `${(x + d * Math.sin(a)).toFixed(1)},${(y - d * Math.cos(a)).toFixed(1)}`; }).join(' ')}" fill="#d6b4ff"/>` },
+};
+function pickKind() { return PICK_LOOK[state?.pending?.kind] ? state.pending.kind : 'room'; }
 // A choice of rooms (Light, Explosives, a secret next door): picked by clicking the map, not from a list.
 function mapPick() {
   const pr = state?.pending;

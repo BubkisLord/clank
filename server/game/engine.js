@@ -1176,7 +1176,7 @@ export class Game {
       bag: { black: this.bag.black, total: Object.values(this.bag).reduce((s, v) => s + v, 0) }, setAside: this.setAside.black,
       rooms: this.rooms, market: this.market, masteryTokens: this.masteryTokens, countdown: this.countdown,
       currentPlayer: this.currentPlayer()?.id, turn: this.turn, turnNumber: this.turnNumber,
-      pending: this.pending ? { pid: this.pending.pid, title: this.pending.title, options: this.pending.options, spectating: this.pending.pid !== pid } : null,
+      pending: this.pending ? { pid: this.pending.pid, title: this.pending.title, options: this.pending.options, kind: this.pending.kind, spectating: this.pending.pid !== pid } : null,
       legal: me ? this.legalFor(me) : null,
       results: this.results || null,
       lastAttack: this.lastAttack ? this.attackFor(this.lastAttack, pid) : null,

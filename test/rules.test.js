@@ -385,6 +385,7 @@ test('a dragon attack hits double while you share the dragon\'s room', () => {
   const g = setup(2, { dragonPresence: true });
   const p = g.players[1];
   p.room = g.dragonToken.room;
+  g.dragonToken.scent = { pid: p.id, rounds: 2 }; // it already found p, so its lunge after the attack does not bite again
   g.bag = { black: 0, [g.players[0].id]: 0, [p.id]: 2 };
   for (const id of Object.keys(g.clankArea)) g.clankArea[id] = 0; // only p's two cubes can be drawn
   g.rage = 0; // draws 2
@@ -392,6 +393,30 @@ test('a dragon attack hits double while you share the dragon\'s room', () => {
   g.dragonAttack(0, 'test');
   assert.equal(p.damage, 4);
   assert.ok(g.lastAttack.hits.find((h) => h.pid === p.id).doubled);
+});
+
+test('when the dragon finds you it bites for 2 damage; start your turn in its room and you get +1 Boot to flee', () => {
+  const g = setup(2, { dragonPresence: true });
+  const p = g.players[1];
+  p.room = g.dragonToken.room;
+  const supply = p.supply;
+  g.dragonFinds([p], g.board.room(p.room));
+  assert.equal(p.damage, 2);
+  assert.equal(p.supply, supply - 3, '1 Clank! plus 2 damage cubes');
+  assert.ok(g.alerts.some((a) => a.pid === p.id && /bit you for 2 damage/.test(a.text) && /\+1 Boot to flee/.test(a.text)));
+  g.finishTurn(); // p's turn starts in the dragon's room
+  assert.equal(g.currentPlayer(), p);
+  assert.equal(g.turn.boots, 1);
+  assert.equal(g.turn.fleeBoots, 1);
+});
+
+test('a bite that knocks you out sends no warning', () => {
+  const g = setup(2, { dragonPresence: true });
+  const p = g.players[1];
+  p.room = g.dragonToken.room; p.damage = 9;
+  g.dragonFinds([p], g.board.room(p.room));
+  assert.equal(p.status, 'ko');
+  assert.ok(!g.alerts.some((a) => a.pid === p.id && /found you/.test(a.title)));
 });
 
 test('bot games with Dragon Presence play to the end', async () => {
@@ -434,7 +459,7 @@ test('the dragon hears Clank! in the Depths, heads for it and warns whoever made
   g.dragonStep(); g.dragonStep();
   assert.equal(d.room, b.room);
   assert.equal(d.scent.pid, b.id, 'found: it has their scent');
-  assert.equal(g.stateFor(b.id).alerts.at(-1).title, 'The dragon is hunting you!');
+  assert.equal(g.stateFor(b.id).alerts.at(-1).title, 'The dragon found you!');
 });
 
 test('scent: it follows a quiet thief, but loud enough noise elsewhere draws it off', () => {

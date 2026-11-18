@@ -204,7 +204,7 @@ function dragonRisk(game, p) {
 function dragonCost(game, p, rid, risk) {
     const d = game.dragonToken;
     if (!d) return 0;
-    if (rid === d.room) return 1.5 + 6 * risk;
+    if (rid === d.room) return 3.5 + 6 * risk; // it bites when it finds you, on top of double damage
     if (rid === d.target) return 0.5 + 2 * risk; // it is heading there
     if (game.board.connectedRooms(rid).includes(d.room)) return 0.3 + 1.5 * risk;
     return 0;

@@ -39,6 +39,11 @@ export function endScore(d, p, b) {
 //   fade: how much of each lead is left after a round; scent: rounds it can follow a thief it has found, even a quiet one
 //   scentPull: how loud (Clank! in one room) other noise must be to draw it off a scent
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+// Dragon Presence: when the dragon finds a thief it bites for this much damage; a thief who starts
+// their turn in the dragon's room gets this many extra boots to flee.
+export const DRAGON_BITE = 2;
+export const FLEE_BOOTS = 1;
+
 export const AWARENESS = {
   slumbering: { label: 'Slumbering', moves: 1, wakeMoves: 1, range: 3, fade: 0.5, scent: 1, scentPull: 2 },
   stirring: { label: 'Stirring', moves: 1, wakeMoves: 2, range: Infinity, fade: 0.6, scent: 2, scentPull: 3 },
@@ -463,7 +468,7 @@ export class Game {
       d.target = null;
       if (sniff) for (const p of prey) {
         this.log(`The dragon lurks with ${p.name} in ${r0.name}`);
-        this.alert(p, 'The dragon is still on you!', `It is lurking in ${r0.name} with you and sniffs you out again: you make 1 Clank!. Its attacks hit you for double damage until you get away. It loses your scent in ${plural(d.scent.rounds, 'round')} unless it finds you again.`);
+        this.alert(p, 'The dragon is still on you!', `It is lurking in ${r0.name} with you and sniffs you out again: you make 1 Clank!. Its attacks hit you for double damage until you get away, and you get +${FLEE_BOOTS} Boot on your turn to flee. It loses your scent in ${plural(d.scent.rounds, 'round')} unless it finds you again.`);
         this.addClank(p, 1);
       }
       this.dragonAim();
@@ -487,8 +492,11 @@ export class Game {
     for (const p of prey) {
       this.log(`The dragon sniffs out ${p.name}!`);
       d.scent = { pid: p.id, rounds: this.dragonSense.scent };
-      this.alert(p, 'The dragon is hunting you!', `It found you in ${r.name} and sniffed you out: you make 1 Clank!. While you share its room, its attacks hit you for double damage. It now has your scent and will follow you for ${plural(this.dragonSense.scent, 'round')}, even if you stay quiet, unless someone else makes more noise. Reach the surface to shake it off.`);
       this.addClank(p, 1);
+      const bite = Math.min(DRAGON_BITE, p.supply);
+      if (bite) { p.supply -= bite; this.dealDamage(p, bite, 'dragon bite'); }
+      if (p.status !== 'in') continue; // the bite knocked them out
+      this.alert(p, 'The dragon found you!', `It found you in ${r.name}${bite ? ` and bit you for ${bite} damage` : ''}, and you make 1 Clank!. While you share its room, its attacks hit you for double damage. Start your turn here and you get +${FLEE_BOOTS} Boot to flee. It has your scent for ${plural(this.dragonSense.scent, 'round')} and follows you even if you stay quiet, unless someone else makes more noise. Reach the surface to shake it off.`);
     }
   }
 
@@ -573,6 +581,7 @@ export class Game {
       this.turnNumber++;
       this.turn = { skill: 0, swords: 0, boots: 0, clankMade: 0, negativeClank: 0, teleports: 0, flags: {}, enteredCrystalCave: false, conditionals: [], gemDiscount: 0, goldBonus: 0, skillPerClank: 0, deferred: [] };
       this.log(`— ${p.name}'s turn —`);
+      if (this.dragonToken?.room === p.room) { this.turn.boots += FLEE_BOOTS; this.turn.fleeBoots = FLEE_BOOTS; this.log(`${p.name} starts in the dragon's room and gets +${FLEE_BOOTS} Boot to flee`); }
       if (p.status === 'in' && this.board.room(p.room)?.flooded) { this.turn.noAir = true; this.log(`${p.name} is underwater: reach a dry room this turn or take 1 damage`); }
       return;
     }

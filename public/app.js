@@ -324,7 +324,7 @@ function render() {
         ? `<select id="deckSel" title="Which cards stock the dungeon deck">${(deckList || [{ id: o.deck, name: o.deckName }]).map((d) => `<option value="${esc(d.id)}" ${d.id === o.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`
         : `<b>${esc(o.deckName || 'Base game')}</b>`}</div>`
       + `<span class="opt-l">Dragon</span>`
-      + seg('dragonPresence', o.dragonPresence ? '1' : '0', [['0', 'Classic', 'The dragon only attacks from its lair, as in the board game'], ['1', 'Dragon Presence', 'A dragon token prowls the Depths, hunting by sound: Clank! you make down there draws it to you. Its attacks deal double damage to anyone in its room.']], 'wide')
+      + seg('dragonPresence', o.dragonPresence ? '1' : '0', [['0', 'Classic', 'The dragon only attacks from its lair, as in the board game'], ['1', 'Dragon Presence', 'A dragon token prowls the Depths, hunting by sound: Clank! you make down there draws it to you. When it finds a thief it bites for 2 damage, and its attacks deal double damage to anyone in its room. Start your turn in its room and you get +1 Boot to flee.']], 'wide')
       + (o.dragonPresence ? `<span class="opt-l">Awareness</span>` + seg('dragonAwareness', o.dragonAwareness || 'stirring', [
         ['slumbering', 'Slumbering', 'Drowsy: moves 1 room a round, only hears Clank! within 3 rooms, forgets fast, and loses a thief\'s scent after 1 round'],
         ['stirring', 'Stirring', 'Restless: moves 1 room a round (2 once someone escapes), hears the whole Depths, and follows a found thief\'s scent for 2 rounds'],
@@ -524,7 +524,7 @@ function renderBoard() {
       ${r.flooded && tileFor(r) !== 'flooded' ? `<image href="assets/tiles/flood-overlay.png" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMidYMax slice" clip-path="url(#clip-${r.id})"/>` : ''}
       <rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')}${r.flooded ? ' flooded' : ''}"/>
       <text x="${r.x}" y="${r.y + 6}" class="rname">${esc(r.name)}</text><text x="${r.x}" y="${r.y + 26}" class="rinfo">${info.join('   ')}</text></g>`;
-    if (state.dragonToken?.room === r.id) s += `<g class="dragon-token"><title>The dragon is here. Its attacks hit anyone in this room for double damage.</title><circle cx="${rx + W - 14}" cy="${ry + 4}" r="19"/><image href="assets/dragon.svg" x="${rx + W - 30}" y="${ry - 12}" width="32" height="32"/></g>`;
+    if (state.dragonToken?.room === r.id) s += `<g class="dragon-token"><title>The dragon is here. It bites thieves it finds for 2 damage, and its attacks hit anyone in this room for double damage.</title><circle cx="${rx + W - 14}" cy="${ry + 4}" r="19"/><image href="assets/dragon.svg" x="${rx + W - 30}" y="${ry - 12}" width="32" height="32"/></g>`;
     if (state.dragonToken?.next && state.dragonToken.next === r.id && state.dragonToken.next !== state.dragonToken.room) s += `<g class="dragon-next"><title>Foreseen: the dragon moves here next</title><text x="${rx + 16}" y="${ry + H - 8}">🔮</text></g>`;
     if (state.dragonToken?.room !== r.id && state.dragonToken?.target === r.id) s += `<g class="dragon-ear"><title>The dragon heard Clank! here and is heading this way</title><text x="${rx + W - 14}" y="${ry + 10}">👂</text></g>`;
     const here = state.players.filter((p) => p.room === r.id && p.status === 'in');
@@ -555,7 +555,7 @@ function renderHud(moves, tele) {
     const scent = dt?.scent?.pid === me && dt.room !== mp.room ? `<div class="m hunt">🐉 The dragon has your scent: it can follow you for ${plural(dt.scent.rounds, 'more round')} even if you stay quiet. The surface is safe.</div>` : '';
     const coming = dt && dt.room !== mp.room && dt.target === mp.room ? '<div class="m hunt">🐉 The dragon heard noise in this room and is heading here.</div>' : '';
     const seen = dt?.next ? `<div class="m">🔮 The dragon will move to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}.</div>` : '';
-    const hunt = !dt ? '' : dt.room === mp.room ? '<div class="m hunt">🐉 The dragon is in this room: its attacks hit you for double damage. Get away!</div>'
+    const hunt = !dt ? '' : dt.room === mp.room ? `<div class="m hunt">🐉 The dragon is in this room: its attacks hit you for double damage. Get away!${isMyTurn() && t?.fleeBoots ? ` (+${t.fleeBoots} Boot this turn to flee)` : ''}</div>`
       : (b => b.tunnels.some((tn) => (tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room)))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
     const air = isMyTurn() && t?.noAir ? `<div class="m air">🫧 Out of air: reach a dry room this turn${t.flags.waterBreathing ? ' (or not: you can breathe underwater)' : ' or take 1 damage'}</div>` : '';
     h += `<div class="hud"><div class="k">You are in</div><div class="v">${esc(r.name)}</div>${feats ? `<div class="m">${feats}</div>` : ''}${hunt}${coming}${scent}${seen}${air}</div>`;

@@ -179,7 +179,7 @@ wss.on('connection', (ws) => {
           if (msg.key === 'deck') {
             const deck = getDeck(String(msg.value || ''));
             if (!deck) throw new GameError('No such deck');
-            entry.game.setDeck(deck);
+            entry.game.chooseDeck(deck);
           } else entry.game.setOption(msg.key, msg.value);
           broadcast(entry);
           break;

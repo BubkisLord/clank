@@ -68,8 +68,9 @@ Every game uses a freshly generated dungeon and turns end automatically.
 - **Turns** end automatically once all cards are played and no action remains (nothing
   affordable, nowhere to go, nothing useful to use).
 - **Deck**: which cards stock the dungeon. Each deck also carries **deck settings** (edited in the
-  Workshop) that shape the dungeon: *Flooded rooms* floods about a third of the Depths, as in
-  Sunken Treasures.
+  Workshop) that shape the game: *Flooded rooms* floods about a third of the Depths, as in
+  Sunken Treasures; *Dragon Presence on by default* switches Dragon Presence on when the deck is
+  picked (the host can still turn it off).
 
 Players may end a turn early (unplayed cards are discarded) and may postpone a card's choice
 dialog ("Decide later") to play other cards first; postponed choices lapse at end of turn.

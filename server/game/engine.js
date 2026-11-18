@@ -92,6 +92,12 @@ export class Game {
     this.options.deckSettings = cleanSettings(this.deck.settings, this.deck.cards);
   }
 
+  // The host picks a deck in the lobby: as setDeck, and the deck's defaults apply (the host can change them after).
+  chooseDeck(deck) {
+    this.setDeck(deck);
+    this.options.dragonPresence = this.options.deckSettings.dragonPresence;
+  }
+
   // ---------------- lobby ----------------
   addPlayer(name, { bot = false } = {}) {
     if (this.phase !== 'lobby') fail('Game already started');

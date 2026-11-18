@@ -580,7 +580,7 @@ textarea { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); 
 html.dark select, html.dark textarea { background:#18141d; border-color:var(--stone-line); }
 .deck-pick select { width:100%; }
 .deck-pick b { font-family:var(--display); font-size:17px; }
-.deck-pick .deck-set { display:inline-block; margin-top:6px; font-size:13px; color:var(--muted); }
+.deck-pick .deck-set { display:inline-block; margin-top:6px; margin-right:14px; font-size:13px; color:var(--muted); }
 #options .deck-pick { grid-column:2 / -1; }
 
 #workshop { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--ink); color:var(--text); }

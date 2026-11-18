@@ -146,12 +146,13 @@ export function cleanCard(raw, i = 0) {
   return c;
 }
 
-// Deck settings: how the deck shapes the dungeon. flooding: flood part of the Depths (Sunken Treasures).
-export const DECK_SETTINGS = Object.freeze({ flooding: false });
+// Deck settings: how the deck shapes the game. flooding: flood part of the Depths (Sunken Treasures);
+// dragonPresence: Dragon Presence starts switched on when the host picks this deck (the host can still turn it off).
+export const DECK_SETTINGS = Object.freeze({ flooding: false, dragonPresence: false });
 // Decks saved before settings existed flooded the Depths whenever a card mentioned water: keep that.
 export function cleanSettings(raw, cards) {
   if (!raw || typeof raw !== 'object') return { ...DECK_SETTINGS, flooding: usesWater(cards) };
-  return { flooding: !!raw.flooding };
+  return { flooding: !!raw.flooding, dragonPresence: !!raw.dragonPresence };
 }
 
 export function cleanDeck(raw) {

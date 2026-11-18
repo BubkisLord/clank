@@ -196,3 +196,19 @@ test('deck settings: flooding is a deck setting, not inferred from the cards', (
   assert.equal(store.listDecks().find((d) => d.id === saved.id).settings.flooding, true);
   store.deleteDeck(saved.id);
 });
+
+test('deck settings: a deck can switch Dragon Presence on by default; the host can still turn it off', () => {
+  const dragonDeck = { ...cleanDeck({ ...copy(BASE_DECK), settings: { dragonPresence: true } }), id: 'dragon' };
+  assert.equal(dragonDeck.settings.dragonPresence, true);
+  assert.equal(BASE_DECK.settings.dragonPresence, false);
+  const g = new Game('DP'); g.addPlayer('A'); g.addPlayer('B');
+  g.chooseDeck(dragonDeck);
+  assert.equal(g.options.dragonPresence, true, 'picking the deck turns it on');
+  g.setOption('dragonPresence', false);
+  g.setDeck(dragonDeck); // the server re-reads the deck at start: the host's choice stands
+  g.start();
+  assert.equal(g.dragonToken, null);
+  const h = new Game('DP2'); h.addPlayer('A'); h.addPlayer('B');
+  h.chooseDeck(dragonDeck); h.chooseDeck(BASE_DECK);
+  assert.equal(h.options.dragonPresence, false, 'picking a deck without it switches it back off');
+});

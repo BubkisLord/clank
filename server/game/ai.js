@@ -145,7 +145,7 @@ function routeCosts(game, p, from, { reverse = false } = {}) {
     const edges = (id) => {
         if (!reverse) return game.board.tunnelsFrom(id);
         const out = [];
-        for (const [a, b, o = {}] of game.board.tunnels) { if (b === id) out.push({ to: a, ...o }); else if (a === id && !o.oneWay) out.push({ to: b, ...o }); }
+        for (const [a, b, o = {}] of game.board.tunnels) { if (o.collapsed) continue; if (b === id) out.push({ to: a, ...o }); else if (a === id && !o.oneWay) out.push({ to: b, ...o }); }
         return out;
     };
     const risk = dragonRisk(game, p);

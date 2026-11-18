@@ -3,7 +3,8 @@ import { makeRng, rand } from './util.js';
 // space (width x height) used by the client to draw the map.
 // Room features: start, crystal, market, fountain, monkeyShrine, artifact (value),
 //                majorSecret (true), minorSecrets (count), depths (bool), flooded (bool, Sunken Treasures)
-// Tunnels: [from, to, opts]  opts: { boots: 2 (footprints), monsters: n, locked: true, oneWay: true (from -> to) }
+// Tunnels: [from, to, opts]  opts: { boots: 2 (footprints), monsters: n, locked: true, oneWay: true (from -> to),
+//                                   collapsed: true (Cave-ins: impassable rubble) }
 
 export const RAGE_TRACK = [2, 2, 3, 3, 4, 4, 5];
 export const RAGE_START = { 2: 2, 3: 1, 4: 0 }; // index by player count (1-player uses 2-player start)
@@ -27,6 +28,7 @@ export class Board {
   tunnelsFrom(roomId) {
     const out = [];
     for (const [a, b, opts = {}] of this.tunnels) {
+      if (opts.collapsed) continue;
       if (a === roomId) out.push({ to: b, ...opts });
       else if (b === roomId && !opts.oneWay) out.push({ to: a, ...opts });
     }
@@ -34,7 +36,7 @@ export class Board {
   }
   connectedRooms(roomId) {
     const out = new Set();
-    for (const [a, b] of this.tunnels) { if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
+    for (const [a, b, o = {}] of this.tunnels) { if (o.collapsed) continue; if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
     return [...out];
   }
   toJSON() { return { name: this.name, geometry: this.geometry, rooms: this.rooms, tunnels: this.tunnels.map(([a, b, o = {}]) => ({ from: a, to: b, ...o })) }; }
@@ -287,6 +289,54 @@ export function floodBoard(board, rnd = rand) {
     }
   }
   return new Board({ rooms, tunnels: board.tunnels, name: board.name, geometry: board.geometry });
+}
+
+// Cave-ins: rooms you can walk to from `from` (reverse: rooms that can walk to `from`), by the movement
+// rules: one-way tunnels only go one way, collapsed tunnels are impassable, locked ones are passable
+// (as with a Master Key) unless skipLocked. `without` is a tunnel index to treat as collapsed too.
+export function reachableRooms(board, from, { reverse = false, skipLocked = false, without = -1 } = {}) {
+  const seen = new Set([from]), stack = [from];
+  while (stack.length) {
+    const cur = stack.pop();
+    board.tunnels.forEach(([a, b, o = {}], i) => {
+      if (i === without || o.collapsed || (skipLocked && o.locked)) return;
+      const [here, there] = reverse ? [b, a] : [a, b];
+      const next = here === cur ? there : there === cur && !o.oneWay ? here : null;
+      if (next != null && !seen.has(next)) { seen.add(next); stack.push(next); }
+    });
+  }
+  return seen;
+}
+
+// Cave-ins: the tunnels that could collapse now. Only plain Depths tunnels (never locked or the
+// Shortcut), and only if the dungeon stays whole: every room that could get back to the exit still
+// can, and every room that could be reached from it still can. That is checked both with a Master
+// Key and without one, so nobody is ever left needing a key they do not have to get home.
+export function caveInCandidates(board) {
+  const views = [{}, { skipLocked: true }];
+  const before = views.map((v) => [reachableRooms(board, 'start', { ...v, reverse: true }), reachableRooms(board, 'start', v)]);
+  const out = [];
+  board.tunnels.forEach(([a, b, o = {}], i) => {
+    if (o.collapsed || o.locked || o.shortcut || !board.room(a)?.depths || !board.room(b)?.depths) return;
+    const whole = views.every((v, k) => {
+      const back = reachableRooms(board, 'start', { ...v, reverse: true, without: i });
+      const fwd = reachableRooms(board, 'start', { ...v, without: i });
+      return [...before[k][0]].every((id) => back.has(id)) && [...before[k][1]].every((id) => fwd.has(id));
+    });
+    if (whole) out.push(i);
+  });
+  return out;
+}
+
+// Cave-ins: bring down one eligible tunnel, picked at random. The tunnel list and the tunnel's opts
+// are replaced, never changed in place. Returns [from, to] of the collapsed tunnel, or null.
+export function collapseTunnel(board, rnd = Math.random) {
+  const cands = caveInCandidates(board);
+  if (!cands.length) return null;
+  const i = cands[Math.floor(rnd() * cands.length)];
+  const [a, b, o = {}] = board.tunnels[i];
+  board.tunnels = board.tunnels.map((t, k) => (k === i ? [a, b, { ...o, collapsed: true }] : t));
+  return [a, b];
 }
 
 export function publicRules() {

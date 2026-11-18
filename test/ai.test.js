@@ -106,15 +106,23 @@ test('bots take their turns after every human player', () => {
 });
 
 test('a badly hurt bot still walks home through harmless tunnels instead of freezing', () => {
-  for (let i = 0; i < 10; i++) {
+  // a room two harmless steps from the exit: b -> a -> start
+  const safe = (g, from, to) => g.board.tunnelsFrom(from).some((t) => t.to === to && !t.monsters && !t.locked);
+  let tried = 0;
+  for (let i = 0; i < 20; i++) {
     const g = new Game('HURT');
     g.addPlayer('Bot', { bot: true }); g.addPlayer('Other', { bot: true });
     g.start();
     const p = g.currentPlayer();
-    const [a, b] = g.board.tunnels.find(([x, y, o = {}]) => y !== 'start' && x !== 'start' && !o.monsters && !o.locked && !o.oneWay && g.board.connectedRooms(x).includes('start'));
+    const pair = g.board.rooms.flatMap((ra) => g.board.rooms.map((rb) => [ra.id, rb.id]))
+      .find(([a, b]) => a !== 'start' && b !== 'start' && a !== b && safe(g, a, 'start') && safe(g, b, a));
+    if (!pair) continue;
+    tried++;
+    const [a, b] = pair;
     p.room = b; p.damage = 8; p.artifacts = [10]; p.hand = [];
     g.turn.boots = 4;
     const act = nextAction(g, p);
     assert.equal(act.type, 'move', `stuck at 8 damage in ${b} (next to ${a}): ${JSON.stringify(act)}`);
   }
+  assert.ok(tried >= 10, `only ${tried} boards had a suitable room`);
 });

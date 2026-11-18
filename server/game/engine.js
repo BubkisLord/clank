@@ -303,7 +303,9 @@ export class Game {
 
   prompt(p, spec, resolve) {
     if (this.pending) throw new Error('prompt while pending');
-    this.pending = { pid: p.id, title: spec.title, options: spec.options, resolve, ...(spec.kind ? { kind: spec.kind } : {}) };
+    // fresh: rebuilds the choice from scratch, used when a postponed choice is taken up again (the options
+    // depend on where the player stands, and they may have moved since)
+    this.pending = { pid: p.id, title: spec.title, options: spec.options, resolve, ...(spec.kind ? { kind: spec.kind } : {}), ...(spec.fresh ? { fresh: spec.fresh } : {}) };
   }
 
   process(depth = 0) {
@@ -617,6 +619,7 @@ export class Game {
   blastTunnel(p) {
     const cands = caveInCandidates(this.board).filter((i) => this.board.tunnels[i][0] === p.room || this.board.tunnels[i][1] === p.room);
     if (!cands.length) return this.log(`${p.name} finds no tunnel here that can be brought down`);
+    // the map picks a tunnel by the room at its far end
     const other = (i) => { const [a, b] = this.board.tunnels[i]; return a === p.room ? b : a; };
     const fire = (i) => {
       const [a, b] = collapseTunnelAt(this.board, i);
@@ -624,7 +627,7 @@ export class Game {
     };
     if (cands.length === 1) return fire(cands[0]);
     this.prompt(p, { title: 'Explosives: choose a tunnel from here to bring down', kind: 'blast',
-      options: cands.map((i, k) => ({ label: `Tunnel to ${this.board.room(other(i)).name}`, value: k, room: other(i) })) }, (v) => fire(cands[v] ?? cands[0]));
+      options: cands.map((i, k) => ({ label: `Tunnel to ${this.board.room(other(i)).name}`, value: k, room: other(i) })), fresh: () => this.blastTunnel(p) }, (v) => fire(cands[v] ?? cands[0]));
   }
 
   // Cave-ins card effect: reopen every collapsed tunnel touching the player's room
@@ -1008,7 +1011,8 @@ export class Game {
         const d = t.deferred[a.index];
         if (!d) fail('No postponed choice there');
         t.deferred.splice(a.index, 1);
-        this.pending = d;
+        if (d.fresh) d.fresh();
+        else this.pending = d;
         break;
       }
       default: fail(`Unknown action ${a.type}`);
@@ -1069,7 +1073,7 @@ export class Game {
       this.log(`${p.name} holds up a light and sees further into the dark`);
     };
     if (near.length <= 1) return near[0] && shine(near[0]);
-    this.prompt(p, { title: 'Light: choose a room next to you to see the rooms around it', kind: 'light', options: near.map((r, i) => ({ label: r.name, value: i, room: r.id })) }, (v) => shine(near[v] || near[0]));
+    this.prompt(p, { title: 'Light: choose a room next to you to see the rooms around it', kind: 'light', options: near.map((r, i) => ({ label: r.name, value: i, room: r.id })), fresh: () => this.light(p) }, (v) => shine(near[v] || near[0]));
   }
 
   // Darkness card effect: learn where one unexplored Depths room of a kind is, and what it holds now.

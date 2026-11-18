@@ -81,6 +81,8 @@ export function applyEffect(game, p, e, card) {
     game.prompt(p, {
       title: `${card ? def(card).name : 'Choose'}: ${pick > 1 ? `choose ${pick} more` : 'choose one'}`,
       options: opts.map((o, i) => ({ label: o.label, value: i })),
+      // some options depend on the room (flooded): a postponed choice is rebuilt where you are when you come back to it
+      ...(e.choose.some((o) => o.requires?.flooded) ? { fresh: () => applyEffect(game, p, e, card) } : {}),
     }, then);
   }
 
@@ -160,10 +162,10 @@ export function applyEffect(game, p, e, card) {
     const options = [];
     for (const rid of game.board.connectedRooms(p.room)) {
       const rs = game.rooms[rid];
-      if (rs && (rs.majorSecret || rs.minorSecrets.length)) options.push({ label: game.board.room(rid).name, value: rid });
+      if (rs && (rs.majorSecret || rs.minorSecrets.length)) options.push({ label: game.board.room(rid).name, value: rid, room: rid });
     }
     if (options.length === 0) return game.log('No secrets in adjacent rooms');
-    game.prompt(p, { title: 'Take a Secret from an adjacent room', options }, (rid) => game.takeRoomSecret(p, rid));
+    game.prompt(p, { title: 'Take a Secret from an adjacent room', kind: 'room', options, fresh: () => applyEffect(game, p, e, card) }, (rid) => game.takeRoomSecret(p, rid));
   }
 }
 

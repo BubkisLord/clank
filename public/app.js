@@ -655,7 +655,11 @@ function renderBoard() {
     const cls = ['room', r.start ? 'start' : ''];
     const m = moves.get(r.id);
     let click = '';
-    if (isMyTurn() && !state.pending) {
+    const pick = mapPick();
+    if (pick) {
+      const i = pick.findIndex((o) => o.room === r.id);
+      if (i >= 0) { cls.push('can-pick'); click = `data-pick="${i}"`; }
+    } else if (isMyTurn() && !state.pending) {
       if (teleportMode && tele.has(r.id)) { cls.push('can-teleport'); click = `data-tp="${r.id}"`; }
       else if (!teleportMode && m && m.ok) { cls.push('can-move'); click = `data-mv="${r.id}"`; }
       else if (!teleportMode && tele.has(r.id) && !(m && m.ok)) { cls.push('can-teleport'); click = `data-tp="${r.id}"`; }
@@ -701,6 +705,7 @@ function renderBoard() {
   }
   svg.innerHTML = s;
   svg.querySelectorAll('[data-mv]').forEach((g) => { g.onclick = () => act({ type: 'move', to: g.dataset.mv }); });
+  svg.querySelectorAll('[data-pick]').forEach((g) => { g.onclick = () => { const o = mapPick()?.[Number(g.dataset.pick)]; if (o) act({ type: 'resolve', value: o.value }); }; });
   svg.querySelectorAll('[data-tp]').forEach((g) => { g.onclick = () => { teleportMode = false; act({ type: 'teleport', to: g.dataset.tp }); }; });
   renderHud(moves, tele);
 }
@@ -994,10 +999,26 @@ function renderMe() {
   for (const x of state.players) lastShuffles[x.id] = x.shuffles;
   $('tokens').querySelectorAll('[data-use]').forEach((b) => { b.onclick = () => act({ type: 'useSecret', uid: b.dataset.use }); });
 }
+// A choice of rooms (Light, Explosives, a secret next door): picked by clicking the map, not from a list.
+function mapPick() {
+  const pr = state?.pending;
+  return pr && pr.pid === me && pr.options?.length && pr.options.every((o) => o.room) ? pr.options : null;
+}
 function renderPrompt() {
   const pr = state.pending;
-  if (!pr || pr.pid !== me || !pr.options) { $('prompt').classList.add('hidden'); return; }
+  if (!pr || pr.pid !== me || !pr.options) { $('prompt').classList.add('hidden'); $('prompt').classList.remove('mappick'); return; }
   $('prompt').classList.remove('hidden');
+  const onMap = !!mapPick();
+  $('prompt').classList.toggle('mappick', onMap);
+  if (onMap) {
+    $('promptTitle').innerHTML = `<span>${pr.title}</span>${isMyTurn() ? '<button id="deferBtn" class="defer" title="Close this and come back to it later this turn">✕ Decide later</button>' : ''}`;
+    $('promptOptions').innerHTML = '<p class="pick-hint">Click a glowing room on the map.</p>';
+    if ($('deferBtn')) $('deferBtn').onclick = () => act({ type: 'defer' });
+    if (!renderPrompt.shownMap) showTab('map');
+    renderPrompt.shownMap = true;
+    return;
+  }
+  renderPrompt.shownMap = false;
   $('promptTitle').innerHTML = `<span>${pr.title}</span>${isMyTurn() ? '<button id="deferBtn" class="defer" title="Close this and come back to it later this turn">✕ Decide later</button>' : ''}`;
   $('promptOptions').innerHTML = pr.options.map((o, i) => o.card ? `<div data-opt="${i}">${cardHTML(o.card, { playable: true })}</div>` : `<button class="opt" data-opt="${i}">${esc(o.label)}</button>`).join('');
   $('promptOptions').querySelectorAll('[data-opt]').forEach((el) => { el.onclick = () => act({ type: 'resolve', value: pr.options[Number(el.dataset.opt)].value }); });

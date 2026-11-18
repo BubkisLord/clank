@@ -219,10 +219,10 @@
       text: 'You started your turn underwater. Reach a dry room this turn, or take 1 damage when it ends.' },
     { id: 'cart', lesson: 'mineCarts', live: () => free() && okMoves().some((m) => m.cart), target: () => okMoves().filter((m) => m.cart).map((m) => `[data-room="${m.to}"]`), tab: 'map', title: 'All aboard',
       text: 'You are at a mine cart. Riding to the glowing room costs 1 Boot but makes 2 Clank!.' },
-    { id: 'light', lesson: 'darkness', live: () => state.pending?.pid === me && /^Light/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Light',
-      text: 'Pick a room next to you. You will see the rooms around it as if you stood there, and they stay on your map.' },
-    { id: 'blast', lesson: 'caveIns', live: () => state.pending?.pid === me && /^Explosives/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Explosives',
-      text: 'Choose the tunnel to bring down. Only tunnels that cut nobody off from the exit can be blasted.' },
+    { id: 'light', lesson: 'darkness', live: () => state.pending?.pid === me && /^Light/.test(state.pending.title || ''), target: () => ['.room.can-pick'], tab: 'map', title: 'Light',
+      text: 'Click one of the glowing rooms next to you. You will see the rooms around it as if you stood there, and they stay on your map. Decide later keeps the Light for after you move: it then shines from wherever you are.' },
+    { id: 'blast', lesson: 'caveIns', live: () => state.pending?.pid === me && /^Explosives/.test(state.pending.title || ''), target: () => ['.room.can-pick'], tab: 'map', title: 'Explosives',
+      text: 'Click a glowing room to bring down the tunnel between you and it. Only tunnels that cut nobody off from the exit can be blasted. Decide later lets you blast from the room you move to instead.' },
   ];
   const TIP = Object.fromEntries(TIPS.map((t) => [t.id, t]));
   // How to Play gets the general tips; a modifier lesson only gets its own rule's tips and card tips

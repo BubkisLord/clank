@@ -120,6 +120,9 @@ Every game uses a freshly generated dungeon and turns end automatically.
 
 Players may end a turn early (unplayed cards are discarded) and may postpone a card's choice
 dialog ("Decide later") to play other cards first; postponed choices lapse at end of turn.
+A choice of rooms (Light, Explosives, taking a secret from next door) is made by clicking a glowing
+room on the map. A postponed choice that depends on where you stand (those, and options that need a
+flooded room) is rebuilt from the room you are in when you take it up again.
 
 ## Rules implemented
 

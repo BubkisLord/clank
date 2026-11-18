@@ -949,3 +949,12 @@ html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); bor
 @media (prefers-reduced-motion:reduce) { .tunnel.swim { animation:none !important; } }
 .tut-k svg { width:15px; height:15px; vertical-align:-3px; }
 .ic-inline { width:16px; height:16px; vertical-align:-3px; }
+
+/* a choice of rooms is made on the map: the prompt shrinks to a bar over the hand (unplayable meanwhile) and lets clicks through */
+#prompt.mappick { background:none; backdrop-filter:none; pointer-events:none; align-items:flex-end; padding-bottom:28px; }
+#prompt.mappick .modal-box { pointer-events:auto; padding:10px 16px; gap:4px; max-width:560px; }
+#prompt.mappick .modal-box h3 { font-size:17px; }
+#prompt.mappick .pick-hint { margin:0; font-size:13px; opacity:.8; }
+.room.can-pick { stroke:#7fe0ff; stroke-width:5; cursor:pointer; animation:pickGlow 1.2s ease-in-out infinite; }
+g[data-pick]:hover .room { stroke:#fff; }
+@keyframes pickGlow { 50% { stroke:#d6f6ff; filter:drop-shadow(0 0 8px #7fe0ff); } }

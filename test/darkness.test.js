@@ -190,3 +190,22 @@ for (const n of [2, 3, 4]) {
     for (let i = 0; i < 6; i++) assert.equal(botGame({ n, presence: i % 2 === 1, flooding: i % 3 === 2 }).phase, 'ended');
   });
 }
+
+test('a postponed Light shines from the room you are in when you take it up again', () => {
+  const g = setup();
+  const p = g.currentPlayer();
+  // two rooms, each with 2+ neighbours, joined by a tunnel
+  const many = (id) => g.board.connectedRooms(id).length >= 2;
+  const from = g.board.rooms.find((r) => r.depths && many(r.id) && g.board.connectedRooms(r.id).some((o) => o !== 'start' && many(o) && g.board.connectedRooms(o).join() !== g.board.connectedRooms(r.id).join()));
+  const to = g.board.connectedRooms(from.id).find((o) => o !== 'start' && many(o));
+  p.room = from.id;
+  g.light(p);
+  assert.deepEqual(g.pending.options.map((o) => o.room).sort(), [...g.board.connectedRooms(from.id)].sort());
+  g.act(p.id, { type: 'defer' });
+  p.room = to; // moved since
+  g.act(p.id, { type: 'resume', index: 0 });
+  assert.deepEqual(g.pending.options.map((o) => o.room).sort(), [...g.board.connectedRooms(to)].sort());
+  const pick = g.pending.options[0];
+  g.act(p.id, { type: 'resolve', value: pick.value });
+  assert.ok(g.memory[p.id][pick.room] || !g.board.room(pick.room).depths);
+});

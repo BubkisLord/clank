@@ -487,6 +487,15 @@ function renderBoard() {
   const labels = [];
   for (const t of b.tunnels) {
     const a = room(t.from), c = room(t.to);
+    if (t.cart) {
+      // a mine cart track: two rails on wooden ties, drawn under the rooms like a tunnel
+      const p1 = edgePoint(a, c, -4), p2 = edgePoint(c, a, -4);
+      const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1, nx = (-(p2.y - p1.y) / len) * 4, ny = ((p2.x - p1.x) / len) * 4;
+      const ln = (o, cls) => `<line x1="${p1.x + nx * o}" y1="${p1.y + ny * o}" x2="${p2.x + nx * o}" y2="${p2.y + ny * o}" class="${cls}"/>`;
+      s += `<g class="cart-track"><title>Mine cart track: 1 Boot, makes 2 Clank! (${esc(a.name)} ↔ ${esc(c.name)})</title>${ln(0, 'cart-bed')}${ln(0, 'cart-ties')}${ln(-1, 'cart-rail')}${ln(1, 'cart-rail')}</g>`;
+      labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons: ['🛤'], w: 30 });
+      continue;
+    }
     const cls = ['tunnel', t.locked ? 'locked' : '', t.boots ? 'footprints' : '', t.monsters ? 'monsters' : '', t.shortcut ? 'shortcut' : ''].join(' ');
     const label = [t.locked ? '🔒' : '', t.boots ? '👣' : '', t.monsters ? '⚔'.repeat(t.monsters) : ''].join('');
     const icons = [t.locked ? '🔒' : null, t.boots ? '👣' : null, ...Array(t.monsters || 0).fill('swords')].filter(Boolean);
@@ -528,7 +537,8 @@ function renderBoard() {
     if (r.flooded) info.push('🌊 Flooded');
     if (r.start) info.push('Exit');
     let title = r.name;
-    if (m) title += m.ok ? ` — move (${m.cost} boot${m.cost > 1 ? 's' : ''}${m.monsters ? `, ${m.swordsUsed} sword(s) used, ${m.damage} damage` : ''})` : ` — ${m.reason}`;
+    if (m?.cart) title += m.ok ? ` — ride the mine cart (1 boot, +${m.clank} Clank!)` : ` — ${m.reason}`;
+    else if (m) title += m.ok ? ` — move (${m.cost} boot${m.cost > 1 ? 's' : ''}${m.monsters ? `, ${m.swordsUsed} sword(s) used, ${m.damage} damage` : ''})` : ` — ${m.reason}`;
     const rx = r.x - W / 2, ry = r.y - H / 2;
     s += `<g ${click}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
       <image href="assets/tiles/tile-${tileFor(r)}.jpg" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMid${tileFor(r) === 'flooded' ? 'YMax' : 'YMid'} slice" clip-path="url(#clip-${r.id})"/>
@@ -567,13 +577,13 @@ function renderHud(moves, tele) {
     const coming = dt && dt.room !== mp.room && dt.target === mp.room ? '<div class="m hunt">🐉 The dragon heard noise in this room and is heading here.</div>' : '';
     const seen = dt?.next ? `<div class="m">🔮 The dragon will move to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}.</div>` : '';
     const hunt = !dt ? '' : dt.room === mp.room ? `<div class="m hunt">🐉 The dragon is in this room: its attacks hit you for double damage. Get away!${isMyTurn() && t?.fleeBoots ? ` (+${t.fleeBoots} Boot this turn to flee)` : ''}</div>`
-      : (b => b.tunnels.some((tn) => (tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room)))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
+      : (b => b.tunnels.some((tn) => !tn.cart && ((tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room))))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
     const air = isMyTurn() && t?.noAir ? `<div class="m air">🫧 Out of air: reach a dry room this turn${t.flags.waterBreathing ? ' (or not: you can breathe underwater)' : ' or take 1 damage'}</div>` : '';
     h += `<div class="hud"><div class="k">You are in</div><div class="v">${esc(r.name)}</div>${feats ? `<div class="m">${feats}</div>` : ''}${hunt}${coming}${scent}${seen}${air}</div>`;
   }
   if (isMyTurn() && !state.pending) {
     const exhausted = t.enteredCrystalCave && !t.flags.ignoreCrystalCaves;
-    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}` : exhausted ? '' : m.reason}</span></div>`).join('');
+    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.cart ? '🛤 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}` : exhausted ? '' : m.reason}</span></div>`).join('');
     const tp = tele.size ? `<div class="m">✨ ${tele.size} room${tele.size > 1 ? 's' : ''} by teleport</div>` : '';
     h += `<div class="hud tunnels"><div class="k">${exhausted ? 'Exhausted — no more boots' : 'Tunnels from here'}</div>${rows}${tp}</div>`;
   } else if (state.pending && state.pending.pid !== me) {

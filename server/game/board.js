@@ -3,7 +3,7 @@ import { makeRng, rand } from './util.js';
 // space (width x height) used by the client to draw the map.
 // Room features: start, crystal, market, fountain, monkeyShrine, artifact (value),
 //                majorSecret (true), minorSecrets (count), depths (bool), flooded (bool, Sunken Treasures)
-// Tunnels: [from, to, opts]  opts: { boots: 2 (footprints), monsters: n, locked: true, oneWay: true (from -> to) }
+// Tunnels: [from, to, opts]  opts: { boots: 2 (footprints), monsters: n, locked: true, oneWay: true (from -> to), cart: true (Mine carts) }
 
 export const RAGE_TRACK = [2, 2, 3, 3, 4, 4, 5];
 export const RAGE_START = { 2: 2, 3: 1, 4: 0 }; // index by player count (1-player uses 2-player start)
@@ -32,9 +32,11 @@ export class Board {
     }
     return out;
   }
+  // Rooms next to this one. A mine cart track does not make its far end adjacent: teleports, adjacent
+  // secrets and the dragon only follow ordinary tunnels.
   connectedRooms(roomId) {
     const out = new Set();
-    for (const [a, b] of this.tunnels) { if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
+    for (const [a, b, o] of this.tunnels) { if (o?.cart) continue; if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
     return [...out];
   }
   toJSON() { return { name: this.name, geometry: this.geometry, rooms: this.rooms, tunnels: this.tunnels.map(([a, b, o = {}]) => ({ from: a, to: b, ...o })) }; }
@@ -287,6 +289,61 @@ export function floodBoard(board, rnd = rand) {
     }
   }
   return new Board({ rooms, tunnels: board.tunnels, name: board.name, geometry: board.geometry });
+}
+
+// Mine carts: a few cart tracks, each a straight two-way line between two rooms that are far apart
+// by tunnel. Riding one always costs 1 Boot and makes CART_CLANK Clank! (see Game#legalFor).
+// A track is an ordinary tunnel tuple [a, b, { cart: true }]. Returns a new Board.
+// Rules: ends at least 3 tunnels apart and not already linked, never the entrance or the locked
+// Vault pocket, ends never shared between tracks, the line never runs through another room's box or
+// over another track, and at least one track joins the surface to the Depths. Lines that cross fewer
+// tunnels win. When no pair fits, the board gets fewer tracks.
+export const CART_CLANK = 2;
+export function addMineCarts(board, rnd = rand) {
+  const G = board.geometry || RANDOM_GEOMETRY;
+  const rooms = board.rooms.filter((r) => !r.start);
+  const want = rooms.length >= 34 ? 3 : 2; // the bigger dungeons (five rooms on the bottom row) get three
+  const pos = (id) => board.room(id);
+  // tunnel distance between rooms, ignoring locks and one-way arrows
+  const adj = {};
+  for (const [a, b] of board.tunnels) { (adj[a] ||= new Set()).add(b); (adj[b] ||= new Set()).add(a); }
+  const bfs = (from, skip = () => false) => {
+    const d = { [from]: 0 }, q = [from];
+    while (q.length) { const u = q.shift(); for (const v of adj[u] || []) if (d[v] == null && !skip(u, v)) { d[v] = d[u] + 1; q.push(v); } }
+    return d;
+  };
+  // the Vault pocket: rooms that can only be reached through a locked tunnel
+  const locked = new Set(board.tunnels.filter(([, , o]) => o?.locked).map(([a, b]) => `${a}|${b}`));
+  const open = bfs('start', (u, v) => locked.has(`${u}|${v}`) || locked.has(`${v}|${u}`));
+  const ok = rooms.filter((r) => open[r.id] != null);
+  // clearance: the widest gap (from CLEARANCES) the line keeps from every other room's box; the rail is
+  // drawn under the rooms, so a narrow gap still reads, but roomier lines are preferred
+  const CLEARANCES = [12, 8, 5, 2], MIN_SHOWN = 110;
+  const clearance = (a, b) => CLEARANCES.find((m) => !board.rooms.some((r) => r !== a && r !== b && segIntersectsRect(a, b, r.x, r.y, G.roomW / 2 + m, G.roomH / 2 + m)));
+  const straight = board.tunnels.filter(([, , o]) => !o?.shortcut && !o?.cart);
+  const cands = [];
+  for (let i = 0; i < ok.length; i++) {
+    const a = ok[i], d = bfs(a.id);
+    for (let j = i + 1; j < ok.length; j++) {
+      const b = ok[j];
+      if (d[b.id] == null || d[b.id] < 3) continue; // also rules out rooms already linked
+      // how much track shows between the two room boxes: a stub between neighbours is a poor ride
+      const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y), len = Math.hypot(dx, dy);
+      const shown = len * Math.max(0, 1 - 2 * Math.min(G.roomW / 2 / (dx || 1e-9), G.roomH / 2 / (dy || 1e-9)));
+      const clear = clearance(a, b);
+      if (clear == null) continue;
+      const crossings = straight.filter(([x, y]) => x !== a.id && x !== b.id && y !== a.id && y !== b.id && segmentsCross(a, b, pos(x), pos(y))).length;
+      cands.push({ a, b, down: !a.depths !== !b.depths, score: crossings + (12 - clear) * 0.15 - Math.min(d[b.id], 6) * 0.25 - len / 500 + (shown < MIN_SHOWN ? 3 : 0) + rnd() * 1.5 });
+    }
+  }
+  cands.sort((x, y) => x.score - y.score);
+  const tracks = [], used = new Set();
+  const fits = (c) => !used.has(c.a.id) && !used.has(c.b.id) && !tracks.some(([x, y]) => segmentsCross(c.a, c.b, pos(x), pos(y)));
+  const lay = (c) => { tracks.push([c.a.id, c.b.id, { cart: true }]); used.add(c.a.id); used.add(c.b.id); };
+  const first = cands.find((c) => c.down); // a fast way down to the Depths and back up
+  if (first) lay(first);
+  for (const c of cands) if (tracks.length < want && fits(c)) lay(c);
+  return new Board({ rooms: board.rooms, tunnels: [...board.tunnels, ...tracks], name: board.name, geometry: board.geometry });
 }
 
 export function publicRules() {

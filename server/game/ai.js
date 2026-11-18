@@ -12,7 +12,7 @@
 //   pace   (game option botPace): which styles are dealt and how fast they push — see PACES
 import { def, CARD_DEFS } from './cards/index.js';
 import { SECRET_DEFS } from './secrets.js';
-import { HEALTH_MAX, MARKET_PRICE } from './board.js';
+import { HEALTH_MAX, MARKET_PRICE, CART_CLANK } from './board.js';
 import { rand } from './util.js';
 
 export const BOT_NAMES = ['Sir Pilfer', 'Mags the Quiet', 'Old Rattlebag', 'Wren Lightfoot', 'Brother Snatch', 'Lady Gloves', 'Tobin Twelvetoes', 'Nix'];
@@ -138,6 +138,7 @@ function cardValue(game, p, d, ctx = context(game, p)) {
 
 // ---------------- routing ----------------
 // Dijkstra over tunnels. Cost ~ boots, plus a penalty for monsters, crystal caves and locks.
+// A mine cart track costs 1 boot plus the price of its Clank! (see cartCost).
 // reverse: costs of getting FROM every room TO `from`.
 function routeCosts(game, p, from, { reverse = false } = {}) {
     const dist = { [from]: 0 }, prev = {};
@@ -160,7 +161,7 @@ function routeCosts(game, p, from, { reverse = false } = {}) {
             if (t.locked && !p.items.masterKey) continue;
             const room = game.board.room(reverse ? u : t.to);
             const swim = room.flooded && game.board.room(reverse ? t.to : u)?.flooded;
-            const c = (swim ? Math.max(2, t.boots || 1) : (t.boots || 1)) + (t.monsters || 0) * monsterCost + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
+            const c = (t.cart ? 1 + cartCost(game, p, room.id, risk) : (swim ? Math.max(2, t.boots || 1) : (t.boots || 1)) + (t.monsters || 0) * monsterCost) + (room.crystal ? 1.2 : 0) + (room.flooded ? 0.4 : 0)
                 + dragonCost(game, p, room.id, risk); // keep clear of the hunting dragon
             if (dist[u] + c < (dist[t.to] ?? Infinity)) { dist[t.to] = dist[u] + c; prev[t.to] = u; }
         }
@@ -185,6 +186,15 @@ function roomLoot(game, p, rid) {
     if (r.market && p.gold >= MARKET_PRICE && game.market.crowns.length) v += 3;
     if (r.fountain && p.damage > 0) v += 1;
     return v;
+}
+
+// Mine carts: what the ride's Clank! is worth in boots. Noise matters more as the dragon gets angry and
+// the thief gets hurt (like card Clank!, scaled by the style's clankW), and far more when the dragon
+// is hunting the Depths by sound and the cart arrives down there.
+function cartCost(game, p, rid, risk = dragonRisk(game, p)) {
+    const per = (0.35 + game.rage * 0.08 + p.damage * 0.05) * styleOf(p).clankW * (levelOf(game, p).tune?.clank || 1);
+    const hunted = game.dragonToken && game.board.room(rid)?.depths ? 0.4 + 1.5 * risk : 0;
+    return CART_CLANK * (per + hunted);
 }
 
 // Dragon Presence: how badly would sharing a room with the dragon hurt this thief?
@@ -287,7 +297,7 @@ function chooseStep(game, p, L, target) {
     for (const m of ok) {
         const after = toTarget[m.to];
         if (after === undefined) continue;
-        const extra = m.cost + (m.monsters ? m.damage * 1.5 : 0) + after - base; // 0 or less = on the shortest path
+        const extra = m.cost + (m.cart ? cartCost(game, p, m.to) : 0) + (m.monsters ? m.damage * 1.5 : 0) + after - base; // 0 or less = on the shortest path
         if (extra > (explore ? 3.5 : 2.5)) continue;
         const score = roomLoot(game, p, m.to) * 0.6 - Math.max(0, extra) * 1.2 - after * 0.05;
         if (!best || score > best.score) best = { to: m.to, score };

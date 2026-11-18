@@ -227,7 +227,7 @@ const RES_ICON = {
   res.addEventListener('focusout', hide);
 }
 // Footprints tunnels (+1 Boot): two bootprints
-const FOOT_ICON_INNER = '<g fill="#f2c48e" stroke="#0d0a10" stroke-width="1.3"><g transform="rotate(-8 7 15)"><ellipse cx="6.8" cy="12" rx="4" ry="5.2"/><ellipse cx="6.8" cy="20.4" rx="3.2" ry="2.8"/></g><g transform="rotate(8 17 9)"><ellipse cx="17.2" cy="5.8" rx="4" ry="5"/><ellipse cx="17.2" cy="14" rx="3.2" ry="2.8"/></g></g>';
+const FOOT_ICON_INNER = '<g fill="#f2c48e" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"><g transform="translate(6.6 14.6) rotate(-18)"><path d="M0-7C3-7 4-4 3.8-1 3.6 1.5 2.4 2.6 2.2 4h-4.6C-2.6 2.4-3.6 1-3.6-1.2-3.6-4.4-2.6-7 0-7z"/><path d="M-2.5 5.2h4.8v2.2a2.4 2.1 0 0 1-4.8 0z"/></g><g transform="translate(17.4 8.4) rotate(18) scale(-1 1)"><path d="M0-7C3-7 4-4 3.8-1 3.6 1.5 2.4 2.6 2.2 4h-4.6C-2.6 2.4-3.6 1-3.6-1.2-3.6-4.4-2.6-7 0-7z"/><path d="M-2.5 5.2h4.8v2.2a2.4 2.1 0 0 1-4.8 0z"/></g></g>';
 const FOOT_ICON = `<svg class="ic-inline" viewBox="0 0 24 24" aria-label="footprints (+1 Boot)">${FOOT_ICON_INNER}</svg>`;
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];
@@ -644,7 +644,7 @@ function renderBoard() {
     }
     const p1 = edgePoint(a, c), p2 = edgePoint(c, a);
     s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}${swim ? ' swim' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
-    if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length + (icons.includes('foot') ? 4 : 0) });
+    if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length + (icons.includes('foot') ? 6 : 0) });
   }
   for (const r of b.rooms) {
     const rs = state.rooms[r.id] || { minorSecrets: [] }; // Darkness: a room never seen has no tokens to show
@@ -692,7 +692,7 @@ function renderBoard() {
     s += `<rect x="${l.x - l.w / 2}" y="${l.y - 12}" width="${l.w}" height="24" rx="7" class="tlabel-bg"/>`;
     l.icons.forEach((ic, i) => {
       const cx = l.x + (i - (l.icons.length - 1) / 2) * 18;
-      s += ic === 'swords' || ic === 'foot' ? (ic === 'foot' ? `<use href="#ic-foot" x="${cx - 10.5}" y="${l.y - 10.5}" width="21" height="21"/>` : `<use href="#ic-swords" x="${cx - 9}" y="${l.y - 9}" width="18" height="18"/>`) : `<text x="${cx}" y="${l.y + 5}" class="tlabel">${ic}</text>`;
+      s += ic === 'swords' || ic === 'foot' ? (ic === 'foot' ? `<use href="#ic-foot" x="${cx - 11.5}" y="${l.y - 11.5}" width="23" height="23"/>` : `<use href="#ic-swords" x="${cx - 9}" y="${l.y - 9}" width="18" height="18"/>`) : `<text x="${cx}" y="${l.y + 5}" class="tlabel">${ic}</text>`;
     });
   }
   svg.innerHTML = s;

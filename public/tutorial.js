@@ -77,12 +77,74 @@
       text: 'Build up your deck, dive for an artifact and race back out before the dragon gets you. Tips will pop up as new things happen: the first dragon attack, monsters, markets, secrets and more.<p>Good luck, thief.</p>', last: true },
   ];
 
-  const lessonIntro = (id, steps) => [
+  // Modifier lessons: the add-on's cards (state.options.tutorialCards) fill the opening Dungeon Row
+  // and come up often after that, so the lesson walks you through getting one and playing it.
+  const lessonIds = () => state.options.tutorialCards || [];
+  const lessonRow = () => (state.dungeonRow || []).map((c, i) => (c && lessonIds().includes(c.id) ? `#dungeonRow > :nth-child(${i + 1})` : null)).filter(Boolean);
+  const reRx = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // log lines since `n` where you got (acquires), used (devices) or beat (monsters) one of the lesson's cards
+  function lessonDeeds(n) {
+    const names = lessonIds().map((id) => cdef(id)?.name).filter(Boolean);
+    if (!names.length || !P()) return [];
+    const rx = new RegExp(`^${reRx(P().name)} (acquires|uses|defeats) (${names.map(reRx).join('|')})$`);
+    return state.logs.filter((l) => l.n > n).map((l) => { const m = rx.exec(l.t); return m && { n: l.n, verb: m[1], id: lessonIds().find((id) => cdef(id).name === m[2]) }; }).filter(Boolean);
+  }
+  const lastLog = () => state.logs.at(-1)?.n ?? 0;
+
+  // a word on each add-on card, shown the first time you draw it, use it or beat it
+  const CARD_NOTES = {
+    smoke_bomb: 'Play it when the dragon is on your trail: it loses your scent and goes back to listening for Clank!.',
+    scale_cloak: 'Quiet, and the dragon loses your scent: play it when the dragon is hunting you.',
+    dragon_spotter: 'While it is in play this turn, the map marks the room the dragon will move to next.',
+    dragon_bell: 'Your rival adds 2 Clank!. Down in the Depths that tells the dragon where they are, not you.',
+    dragon_whelp: 'A young dragon. It has a dragon symbol, so the dragon attacks when it comes into the row.',
+    rubble_pick: 'Besides the Swords, it clears the rubble from every tunnel next to your room.',
+    shoring_crew: 'It clears the rubble from every tunnel next to your room, so stand next to a ✕ when you play it.',
+    support_beams: 'A device: used as soon as you buy it. It clears rubble next to your room, so buy it when you are standing by a ✕.',
+    explosives: 'A device: used as soon as you buy it. You pick a tunnel from your room to bring down, so buy it in the Depths, next to a tunnel you want closed behind you.',
+    enrage: 'A device: used as soon as you buy it. The dragon gets angrier and two Depths tunnels collapse. Buy it when you are ahead and your rival still has a long way home.',
+    tremor: 'When it comes into the row, a tunnel collapses.',
+    rock_grub: 'It has a dragon symbol: the dragon attacks when it comes into the row, and that brings a tunnel down.',
+    mermaid: 'It also lets you breathe underwater this turn: no damage for starting your turn in a flooded room.',
+    shrine_of_the_mermaid: 'A device: used as soon as you buy it. +2 Gold, or teleport if you are standing in a flooded room.',
+    axle_grease: 'Cart rides make no Clank! for the rest of this turn. Play it before you ride.',
+    brakeman: 'Cart rides make no Clank! for the rest of this turn. Play it before you ride.',
+    mine_lift: 'A device: used as soon as you buy it. Teleport to any room next to yours, whatever is in the tunnel.',
+    raw_ore: 'It has a dragon symbol: the dragon attacks when it comes into the row.',
+    runaway_cart: 'When it rattles into the row, everyone makes 1 Clank!.',
+    torch: 'Light: choose a room next to you and you see the rooms around it, as if you stood there. They stay on your map.',
+    lantern_bearer: 'Light: choose a room next to you and you see the rooms around it, as if you stood there. They stay on your map.',
+    glowworm_swarm: 'Beat it and it gives Light: choose a room next to you and see the rooms around it.',
+    vault_chart: 'It marks one unexplored room in the Depths that holds an artifact.',
+    wandering_cleric: 'It marks one unexplored healing fountain in the Depths.',
+    pedlar: 'It marks one unexplored market in the Depths.',
+    monkey_tracks: 'A device: used as soon as you buy it. It marks where the Monkey Shrine is.',
+  };
+  function cardTip(id) {
+    const d = cdef(id);
+    if (!d) return null;
+    const inHand = () => (P()?.hand || []).find((c) => c.id === id);
+    const note = CARD_NOTES[id];
+    return { id: `card:${id}`, title: `New card: ${esc(d.name)}`, tab: 'hand',
+      target: () => (inHand() ? [`#hand [data-uid="${inHand().uid}"]`] : []),
+      text: `<span class="tut-card-text">${esc(d.text)}</span>${note ? `<p>${note}</p>` : ''}` };
+  }
+
+  const lessonIntro = (id, rules, cards) => [
     { id: `${id}-hi`, block: true, when: myTurn, title: LESSON[id].name,
-      text: () => `A practice game against ${botName()} (an easy bot) with <b>${LESSON[id].name}</b> switched on, and its add-on cards shuffled into the deck. New to Clank!? Try <b>How to Play</b> first.` },
-    ...steps,
+      text: () => `A practice game against ${botName()} (an easy bot) with <b>${LESSON[id].name}</b> switched on. The Dungeon Row starts full of this rule's add-on cards, so you can try them straight away. New to Clank!? Try <b>How to Play</b> first.` },
+    ...rules,
+    { id: `${id}-cards`, block: true, target: lessonRow, tab: 'dungeon', title: 'The new cards',
+      text: `${cards}<p>The rest of the add-on comes up every other card from the dungeon deck for a while.</p>` },
+    { id: `${id}-play`, when: myTurn, target: ['#hand', '#playAll'], tab: 'hand', title: 'Play your cards', hint: 'Play every card in your hand',
+      text: 'Play your hand to see what you have to spend: Skill buys cards, Swords fight monsters.',
+      done: () => !P().hand.length || !myTurn() },
+    { id: `${id}-try`, when: free, target: () => (lessonRow().length ? lessonRow() : ['#dungeonRow']), tab: 'dungeon', title: 'Try one', hint: 'Buy or fight one of the new cards',
+      text: 'Get one of the outlined cards: click it to buy it with Skill (or fight it with Swords). A card goes to your discard pile, so it reaches your hand after your next reshuffle. A device is used at once.',
+      start: (c) => { c.logN = lastLog(); },
+      done: (c) => lessonDeeds(c.logN).length > 0 || !myTurn() || !canBuy() && !state.legal?.fightable?.length },
     { id: `${id}-free`, block: true, title: 'Over to you', last: true,
-      text: 'Play on. Tips will pop up when something new happens. You can hide them with <b>Hide tips</b>, or leave with ✕.' },
+      text: 'Move into the dungeon and play on. When a new card turns up in your hand, a tip explains it. You can hide tips with <b>Hide tips</b>, or leave with ✕.' },
   ];
   const SCRIPTS = {
     basics: OPENING,
@@ -91,33 +153,25 @@
         text: 'The dragon starts in its nest, deep in the Depths, and moves through the Depths every round. It cannot see you: it <b>hears</b> you. Every Clank! made down there tells it where to go, and 👂 marks the room it is heading for.' },
       { id: 'dp-bite', block: true, title: 'If it finds you',
         text: 'When the dragon finds you it <b>bites for 2 damage</b>. While you share its room, its attacks hit you for <b>double damage</b>. Start your turn in its room and you get +1 Boot to flee.<p>It follows your scent for a while after finding you. Getting back to the surface shakes it off.</p>' },
-      { id: 'dp-cards', block: true, target: '#side', tab: 'dungeon', title: 'Cards for the hunt',
-        text: 'This game\'s deck includes the Dragon Presence add-on. <b>Smoke Bomb</b> and <b>Scale Cloak</b> make it lose your scent, <b>Dragon Spotter</b> shows where it will move next, and <b>Dragon Bell</b> makes your rival noisy instead.' },
-    ]),
+    ], '<b>Smoke Bomb</b> and <b>Scale Cloak</b> make the dragon lose your scent. <b>Dragon Spotter</b> shows where it will move next. <b>Dragon Bell</b> makes your rival noisy instead of you. The <b>Wyrm Cultist</b> is a monster: beat it with 3 Swords for Gold.'),
     caveIns: lessonIntro('caveIns', [
-      { id: 'ci-rule', block: true, target: '#boardWrap', tab: 'map', title: 'The ceiling is unstable',
-        text: 'Every dragon attack brings down one tunnel in the Depths. Rubble blocks it for everyone. A tunnel only falls if every room can still reach the exit, so you can never be trapped completely, but your way home may get longer.' },
-      { id: 'ci-cards', block: true, target: '#side', tab: 'dungeon', title: 'Blast and dig',
-        text: '<b>Explosives</b> let you choose a tunnel from your room to bring down: handy to slow a rival following you. <b>Enrage</b> angers the dragon and collapses two tunnels. <b>Shoring Crew</b>, <b>Rubble Pick</b> and <b>Support Beams</b> clear rubble next to you.' },
-    ]),
+      { id: 'ci-rule', block: true, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'The ceiling is unstable',
+        text: 'Every dragon attack brings down one tunnel in the Depths. Rubble ✕ blocks it for everyone. Two have fallen already. A tunnel only falls if every room can still reach the exit, so you can never be trapped completely, but your way home may get longer.' },
+    ], '<b>Rubble Pick</b>, <b>Shoring Crew</b> and <b>Support Beams</b> clear rubble next to you. <b>Explosives</b> bring down a tunnel of your choice from your room: handy to slow a rival following you. <b>Enrage</b> angers the dragon and collapses two tunnels at once.'),
     flooding: lessonIntro('flooding', [
       { id: 'fl-rooms', block: true, target: () => roomsWhere((r) => r.flooded), tab: 'map', title: 'Under water',
         text: 'About a third of the Depths is underwater: the rooms with water in them. Swimming from one flooded room to another costs <b>1 extra Boot</b>.' },
       { id: 'fl-air', block: true, title: 'Holding your breath',
-        text: 'If you <b>start your turn</b> in a flooded room you are out of air: reach a dry room that turn, or take 1 damage. A <b>Mermaid</b> lets you breathe underwater for a turn. The rest of the Sunken Treasures cards are shuffled in too.' },
-    ]),
+        text: 'If you <b>start your turn</b> in a flooded room you are out of air: reach a dry room that turn, or take 1 damage.' },
+    ], 'The <b>Mermaid</b> lets you breathe underwater for a turn. The <b>Shrine of the Mermaid</b> teleports you if you stand in a flooded room. <b>Merling</b>, <b>Short Cut</b> and <b>Climbing Gear</b> help you move. The whole Sunken Treasures set is in this deck.'),
     mineCarts: lessonIntro('mineCarts', [
       { id: 'mc-tracks', block: true, target: () => ['.cart-track'], tab: 'map', title: 'Mine cart tracks',
         text: 'Rails link a few rooms that are far apart. A ride costs just <b>1 Boot</b>, however long the track and whatever monsters or footprints lie between. But the rattle makes <b>2 Clank!</b>.' },
-      { id: 'mc-cards', block: true, target: '#side', tab: 'dungeon', title: 'Greased wheels',
-        text: '<b>Brakeman</b> and <b>Axle Grease</b> make cart rides silent for a turn. <b>Mine Lift</b> teleports you, and watch out for the <b>Runaway Cart</b>.' },
-    ]),
+    ], '<b>Axle Grease</b> and the <b>Brakeman</b> make cart rides silent for the rest of the turn. The <b>Mine Lift</b> teleports you to a room next to yours. Later, watch out for the <b>Runaway Cart</b>.'),
     darkness: lessonIntro('darkness', [
       { id: 'dk-dark', block: true, target: () => roomsWhere((r) => r.unknown), tab: 'map', title: 'The Depths are dark',
         text: 'Down here you only see the room you are in and the rooms next to it. Rooms you have never seen show a <b>?</b>. Rooms you have seen stay on your map, dimmed, as they were when you last saw them. Things may have changed since.' },
-      { id: 'dk-cards', block: true, target: '#side', tab: 'dungeon', title: 'Light and maps',
-        text: '<b>Torch</b>, <b>Lantern Bearer</b> and <b>Glowworm Swarm</b> give Light: pick a room next to you and see the rooms around it. Reveal cards show where something lies: <b>Vault Chart</b> an artifact, <b>Wandering Cleric</b> a fountain, <b>Pedlar</b> a market, and <b>Monkey Tracks</b> the Monkey Shrine.' },
-    ]),
+    ], '<b>Torch</b> and <b>Lantern Bearer</b> give Light: pick a room next to you and see the rooms around it. Reveal cards mark where something lies: <b>Vault Chart</b> an artifact, <b>Wandering Cleric</b> a fountain, <b>Pedlar</b> a market, and <b>Monkey Tracks</b> the Monkey Shrine.'),
   };
 
   // ---------- tips: the first time something happens ----------
@@ -168,6 +222,7 @@
       text: 'Choose the tunnel to bring down. Only tunnels that cut nobody off from the exit can be blasted.' },
   ];
   const TIP = Object.fromEntries(TIPS.map((t) => [t.id, t]));
+  const tipFor = (id) => TIP[id] || (id?.startsWith('card:') ? cardTip(id.slice(5)) : null);
 
   // ---------- progress (survives a page reload) ----------
   let T = null; // { code, lesson, i, seen, queue, off, tip, ctx, prev, holding, key }
@@ -193,7 +248,7 @@
   function current() {
     // a tip already showing stays until dismissed (live tips also go once their moment has passed)
     if (T.tip) {
-      const tip = TIP[T.tip];
+      const tip = tipFor(T.tip);
       if (tip && (!tip.live || tip.live())) return { tip };
       T.seen.add(T.tip); T.tip = null; save();
     }
@@ -210,7 +265,7 @@
     const ready = s && (T.ctx.started || !s.when || s.when());
     if (ready && s.block && T.ctx.shown) return { step: s }; // don't interrupt an explanation being read
     // tips: queued events first, then anything happening now
-    while (T.queue.length) { const id = T.queue.shift(); if (!T.seen.has(id) && TIP[id]) { T.tip = id; save(); return { tip: TIP[id] }; } }
+    while (T.queue.length) { const id = T.queue.shift(); if (!T.seen.has(id) && tipFor(id)) { T.tip = id; save(); return { tip: tipFor(id) }; } }
     const live = TIPS.find((t) => t.live && !T.seen.has(t.id) && t.live());
     if (live) { T.tip = live.id; save(); return { tip: live }; }
     if (ready) { T.ctx.shown = true; return { step: s }; }
@@ -222,6 +277,13 @@
     if (!state || !state.options?.tutorial || state.phase === 'lobby') return;
     if (!T || T.code !== state.code) load();
     const snap = snapshot();
+    // the lesson's cards: a tip the first time one is in your hand, or you use or beat one
+    if (lessonIds().length) {
+      const fresh = (id) => id && !T.seen.has(`card:${id}`) && !T.queue.includes(`card:${id}`);
+      if (myTurn()) for (const c of P()?.hand || []) if (lessonIds().includes(c.id) && fresh(c.id)) T.queue.push(`card:${c.id}`);
+      for (const d of lessonDeeds(T.logN ?? lastLog())) if (d.verb !== 'acquires' && fresh(d.id)) T.queue.push(`card:${d.id}`);
+      T.logN = lastLog();
+    }
     if (T.prev) for (const t of TIPS) if (t.event && !T.seen.has(t.id) && !T.queue.includes(t.id) && t.event(T.prev, snap)) T.queue.push(t.id);
     T.prev = snap;
     if (T.off) { hide(); $('tutResume').classList.remove('hidden'); return; }

@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../server/game/engine.js';
 import { LESSONS, startTutorial } from '../server/game/tutorial.js';
+import { def } from '../server/game/cards/index.js';
 
 const tutorial = (lesson) => { const g = new Game('TUT'); g.addPlayer('Learner'); const p = startTutorial(g, lesson, 'Bot'); return { g, p }; };
 
@@ -36,4 +37,32 @@ test('each modifier lesson switches on its add-on and rule', () => {
     if (L.presence) assert.ok(g.dragonToken, lesson);
   }
   assert.throws(() => tutorial('nope'), /No such tutorial/);
+});
+
+test('modifier lessons open with the add-on in the Dungeon Row and deal the rest in every other card', () => {
+  for (const [lesson, L] of Object.entries(LESSONS)) {
+    if (!L.addon) continue;
+    const { g } = tutorial(lesson);
+    const ids = new Set(g.options.tutorialCards);
+    assert.ok(ids.size > 0, lesson);
+    assert.deepEqual(g.dungeonRow.slice(0, L.row.length).map((c) => c.id), L.row, lesson);
+    assert.equal(g.dungeonRow.filter(Boolean).length, 6, lesson);
+    // nothing in the opening row makes the dragon attack, and no card went missing
+    assert.ok(g.dungeonRow.every((c) => !def(c).dragon), lesson);
+    assert.equal(g.dungeonRow.length + g.dungeonDeck.length, Object.values(g.deckCounts).reduce((s, n) => s + n, 0), lesson);
+    const left = g.dungeonDeck.filter((c) => ids.has(c.id)).length;
+    const top = g.dungeonDeck.slice(0, 2 * left);
+    assert.equal(top.filter((c) => ids.has(c.id)).length, left, `${lesson}: add-on cards come up every other card`);
+  }
+});
+
+test('the Cave-ins lesson starts with rubble to dig out', () => {
+  const { g } = tutorial('caveIns');
+  assert.equal(g.board.tunnels.filter(([, , o]) => o?.collapsed).length, 2);
+});
+
+test('the basics lesson leaves the dungeon deck alone', () => {
+  const { g } = tutorial('basics');
+  assert.equal(g.options.tutorialCards, undefined);
+  assert.equal(g.stackDungeon, undefined);
 });

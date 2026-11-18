@@ -25,8 +25,12 @@ other players open that URL, or the share link shown in the waiting room (`/?g=C
 (`server/game/tutorial.js`). **How to Play** is a whole game taught step by step: your opening
 hands are stacked so the first two turns teach Skill, Boots, Clank! and buying, and later steps cover
 the bot's turn, artifacts, escaping and reshuffles. Optional lessons switch on one modifier each
-(Dragon Presence, Cave-ins, Flooded rooms, Mine carts, Darkness) with its add-on, and open with a
-short explanation. After the script ends, tips pop up the first time something new happens: a dragon
+(Dragon Presence, Cave-ins, Flooded rooms, Mine carts, Darkness) with its add-on. They open with a
+short explanation, and the dungeon is stocked so you can try the new cards at once. The opening
+Dungeon Row is a showcase of the add-on's cards, and the rest of the add-on comes up every other card
+from the top of the dungeon deck. The Cave-ins lesson also starts with two tunnels already collapsed.
+The lesson walks you through getting one of the new cards, and a tip explains each add-on card the
+first time you draw it, use it or beat it. After the script ends, tips pop up the first time something new happens: a dragon
 attack, a monster you can fight, a secret, a market, the Depths, an artifact, the countdown, and so on.
 
 The overlay (`public/tutorial.js`) outlines the part of the screen it is talking about. While an

@@ -264,6 +264,7 @@ export class Game {
     }
     this.dungeonDeck.push(...held);
     shuffle(this.dungeonDeck);
+    this.stackDungeon?.(this); // tutorials script the opening row and the top of the deck
     for (const c of this.dungeonRow) if (c && def(c).arrive) this.queueBack(this.players[0], def(c).arrive, c);
     for (const p of this.players) this.see(p);
     this.log(`Game started. ${this.players[0].name} goes first.`);

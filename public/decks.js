@@ -315,7 +315,7 @@
     const dry = !s.flooding && usesWater(draft.cards);
     $('wsSettings').innerHTML = `<span class="ws-settings-l">Deck settings</span>
       <label class="ws-chk" title="About a third of the rooms in the Depths start flooded. Swimming between flooded rooms costs 2 Boots, and a thief who starts their turn underwater must reach a dry room or take 1 damage."><input type="checkbox" data-set="flooding" ${s.flooding ? 'checked' : ''} ${dis}> 🌊 Flooded rooms</label>
-      <label class="ws-chk" title="Dragon Presence starts switched on when the host picks this deck: a dragon token prowls the Depths, hunting by sound. The host can still turn it off."><input type="checkbox" data-set="dragonPresence" ${s.dragonPresence ? 'checked' : ''} ${dis}> 🐉 Dragon Presence on by default</label>
+      <label class="ws-chk" title="Dragon Presence starts switched on when the host picks this deck: a dragon token prowls the Depths, hunting by sound. The host can still turn it off."><input type="checkbox" data-set="dragonPresence" ${s.dragonPresence ? 'checked' : ''} ${dis}> Dragon Presence Default</label>
       ${dry ? '<span class="warn">Some cards here only work in flooded rooms: turn flooding on, or they will do little.</span>' : ''}`;
     $('wsSettings').querySelectorAll('[data-set]').forEach((el) => { el.onchange = () => { if (readOnly()) return; draft.settings[el.dataset.set] = el.checked; changed(); }; });
   }

@@ -95,6 +95,8 @@ h1,h2,h3,h4 { font-family:var(--display); font-weight:700; margin:0; letter-spac
 #boardWrap { grid-column:1; grid-row:1; overflow:hidden; background:var(--ink); }
 #boardScroll { position:absolute; inset:0; overflow:hidden; display:flex; align-items:center; justify-content:center; padding:6px; }
 #board { display:block; width:100%; height:100%; }
+#board.zoomed { cursor:grab; }
+#board.panning, #board.panning * { cursor:grabbing !important; }
 #side { grid-column:2; grid-row:1 / span 2; overflow-y:auto; padding:10px 14px 14px; background:var(--ink-2); border-left:2px solid #5a3f27; display:flex; flex-direction:column; gap:6px; }
 #side > * { flex:none; }
 #side #log { flex:1 1 auto; min-height:220px; }

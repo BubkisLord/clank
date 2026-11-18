@@ -452,6 +452,56 @@ function renderDragon() {
     <div class="dm">Next attack draws <b>${state.rageValue + state.danger}</b> · bag <b>${state.bag.total}</b> (${state.bag.black} black) · deck <b>${state.dungeonDeckCount}</b></div>${cd}`;
 }
 
+// ---------- map zoom (scroll wheel) and pan (right-drag); scale 1 is exactly the whole board ----------
+const mapView = { key: null, G: null, scale: 1, x: 0, y: 0 };
+const MAP_ZOOM_MAX = 4;
+function applyMapView() {
+  const { G, scale } = mapView;
+  if (!G) return;
+  const w = G.width / scale, h = G.height / scale;
+  mapView.x = Math.max(0, Math.min(G.width - w, mapView.x));
+  mapView.y = Math.max(0, Math.min(G.height - h, mapView.y));
+  $('board').setAttribute('viewBox', scale === 1 ? `0 0 ${G.width} ${G.height}` : `${mapView.x} ${mapView.y} ${w} ${h}`);
+  $('board').classList.toggle('zoomed', scale > 1);
+}
+function boardPoint(e) { // client pixel -> board units
+  const svg = $('board'), m = svg.getScreenCTM();
+  if (!m) return null;
+  const pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+  return { x: pt.x, y: pt.y };
+}
+$('board').addEventListener('wheel', (e) => {
+  if (!mapView.G) return;
+  e.preventDefault();
+  const at = boardPoint(e);
+  if (!at) return;
+  const old = mapView.scale;
+  let scale = Math.min(MAP_ZOOM_MAX, Math.max(1, old * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015))));
+  if (scale < 1.02) scale = 1; // snap back to the untouched view
+  if (scale === old) return;
+  // keep the board point under the cursor where it is
+  const k = old / scale;
+  mapView.x = at.x - (at.x - (old === 1 ? 0 : mapView.x)) * k;
+  mapView.y = at.y - (at.y - (old === 1 ? 0 : mapView.y)) * k;
+  mapView.scale = scale;
+  applyMapView();
+}, { passive: false });
+let mapDrag = null;
+$('board').addEventListener('mousedown', (e) => {
+  if (e.button !== 2 || mapView.scale === 1) return;
+  e.preventDefault();
+  mapDrag = { cx: e.clientX, cy: e.clientY, x: mapView.x, y: mapView.y, perPx: 1 / ($('board').getScreenCTM()?.a || 1) };
+  $('board').classList.add('panning');
+});
+window.addEventListener('mousemove', (e) => {
+  if (!mapDrag) return;
+  mapView.x = mapDrag.x - (e.clientX - mapDrag.cx) * mapDrag.perPx;
+  mapView.y = mapDrag.y - (e.clientY - mapDrag.cy) * mapDrag.perPx;
+  applyMapView();
+});
+window.addEventListener('mouseup', (e) => { if (mapDrag && e.button === 2) { mapDrag = null; $('board').classList.remove('panning'); } });
+$('board').addEventListener('contextmenu', (e) => e.preventDefault());
+
 function renderBoard() {
   const b = state.board;
   const G = b.geometry || { width: 1000, height: 1000, roomW: 176, roomH: 80, depthsY: 430 };
@@ -461,7 +511,10 @@ function renderBoard() {
   const tele = new Set(legal?.teleports || []);
   const W = G.roomW, H = G.roomH;
   const svg = $('board');
-  svg.setAttribute('viewBox', `0 0 ${G.width} ${G.height}`);
+  const boardKey = `${state.code}|${G.width}x${G.height}|${b.rooms.slice(0, 4).map((r) => `${r.x},${r.y}`).join(';')}`;
+  if (mapView.key !== boardKey) Object.assign(mapView, { key: boardKey, scale: 1, x: 0, y: 0 }); // new map: start fully zoomed out
+  mapView.G = G;
+  applyMapView();
   // point on the border of a room's box, on the line towards another point
   const edgePoint = (from, to, pad = 2) => {
     const dx = to.x - from.x, dy = to.y - from.y;

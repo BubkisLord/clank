@@ -220,12 +220,12 @@ test('deck settings: a deck can switch Dragon Presence on by default; the host c
 
 test('map modifiers: the host toggles them; picking a deck applies its defaults', () => {
   const g = new Game('M'); g.addPlayer('A'); g.addPlayer('B');
-  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: false });
+  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: false, largeParty: false });
   const deck = { ...cleanDeck({ ...copy(BASE_DECK), settings: { caveIns: true, darkness: true } }), id: 'mods' };
   g.chooseDeck(deck);
-  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: false, darkness: true });
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: false, darkness: true, largeParty: false });
   g.setOption('darkness', false); g.setOption('flooding', true);
-  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: true, mineCarts: false, darkness: false });
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: true, mineCarts: false, darkness: false, largeParty: false });
   g.setDeck(deck); // re-read at start: the host's choices stand
   g.start();
   assert.ok(g.board.rooms.some((r) => r.flooded));

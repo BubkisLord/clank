@@ -7,13 +7,15 @@ import { makeRng, rand } from './util.js';
 //                                   collapsed: true (Cave-ins: impassable rubble), cart: true (Mine carts) }
 
 export const RAGE_TRACK = [2, 2, 3, 3, 4, 4, 5];
-export const RAGE_START = { 2: 2, 3: 1, 4: 0 }; // index by player count (1-player uses 2-player start)
+export const RAGE_START = { 2: 2, 3: 1, 4: 0, 5: 0, 6: 0 }; // index by player count (1-player uses 2-player start)
 export const HEALTH_MAX = 10;
 export const CLANK_SUPPLY = 30;
 export const DRAGON_CUBES = 24;
 export const MASTERY_POINTS = 20;
 export const MARKET_PRICE = 7;
 export const ARTIFACTS = [5, 7, 10, 15, 20, 25, 30];
+// The 4-6 players map (bigger, one more Depths row) holds three more artifacts: a second 10, 15 and 20.
+export const LARGE_ARTIFACTS = [5, 7, 10, 10, 15, 15, 20, 20, 25, 30];
 
 
 export class Board {
@@ -47,6 +49,7 @@ export class Board {
 // centre-to-centre: roomW 180 plus 60 of tunnel, room for a two-icon label
 const MIN_ROOM_GAP_X = 240;
 const RANDOM_GEOMETRY = { width: 1500, height: 1000, roomW: 180, roomH: 78, depthsY: 500 };
+const LARGE_GEOMETRY = { width: 1900, height: 1130, roomW: 180, roomH: 78, depthsY: 500 };
 
 // --- geometry helpers for the generator ---
 function segIntersectsRect(p, q, cx, cy, hw, hh) {
@@ -81,7 +84,7 @@ function segmentsCross(a, b, c, d) {
 //  - Features are dealt from a surface pool and a Depths pool with artifact depth constraints.
 // ---------------------------------------------------------------------------
 const NAMES = {
-  plain: ['Guard Post', 'Barracks', 'Entrance Hall', 'Store Room', 'Lookout', 'Lower Cells', 'Ossuary', 'Rat Warren', 'Collapsed Stair', 'Old Cistern', 'Hall of Statues', 'Spider Gallery', 'Broken Bridge', 'Echoing Vault', 'Dusty Archive', 'Torture Chamber', 'Wine Cellar', 'Dripping Passage', 'Kobold Den', 'Forgotten Shrine'],
+  plain: ['Guard Post', 'Barracks', 'Entrance Hall', 'Store Room', 'Lookout', 'Lower Cells', 'Ossuary', 'Rat Warren', 'Collapsed Stair', 'Old Cistern', 'Hall of Statues', 'Spider Gallery', 'Broken Bridge', 'Echoing Vault', 'Dusty Archive', 'Torture Chamber', 'Wine Cellar', 'Dripping Passage', 'Kobold Den', 'Forgotten Shrine', 'Mushroom Grove', 'Bat Roost', 'Flooded Stair', 'Old Forge', 'Hall of Mirrors', 'Sunken Cellar', 'Rope Bridge', 'Chasm Ledge'],
   crystal: ['Glittering Cave', 'Crystal Grotto', 'Crystal Maze', 'Crystal Abyss', 'Shard Hollow', 'Prism Cavern'],
   market: ['Trading Post', 'Deep Market', 'Black Market', 'Smugglers’ Den', 'Goblin Bazaar'],
   fountain: ['Fountain Court', 'Healing Spring', 'Sacred Pool', 'Moss Well'],
@@ -91,18 +94,23 @@ const NAMES = {
   artifact: { 5: 'Armory', 7: 'Treasury Vault', 10: 'Forgotten Vault', 15: 'Dragon Hoard', 20: 'Golem Workshop', 25: 'Troll Den', 30: "Dragon’s Nest" },
 };
 
-export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
+// large: the 4-6 players map — wider rows (5-6 rooms), a fifth Depths row and three more artifacts.
+export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = false } = {}) {
   const rnd = makeRng(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
   const take = (arr) => arr.splice(Math.floor(rnd() * arr.length), 1)[0];
   const shuf = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
 
   // --- rooms on a jittered grid (wide canvas, generous row spacing) ---
-  const G = RANDOM_GEOMETRY;
-  const rowSpec = [
+  const G = large ? LARGE_GEOMETRY : RANDOM_GEOMETRY;
+  const rowSpec = large ? [
+    { y: 175, n: 5, depths: false }, { y: 305, n: 6, depths: false }, { y: 435, n: 6, depths: false },
+    { y: 565, n: 6, depths: true }, { y: 695, n: 6, depths: true }, { y: 825, n: 6, depths: true }, { y: 955, n: 6, depths: true }, { y: 1080, n: 5 + (rnd() < 0.5 ? 1 : 0), depths: true },
+  ] : [
     { y: 175, n: 4, depths: false }, { y: 305, n: 5, depths: false }, { y: 435, n: 5, depths: false },
     { y: 565, n: 5, depths: true }, { y: 695, n: 5, depths: true }, { y: 825, n: 5, depths: true }, { y: 950, n: 4 + (rnd() < 0.5 ? 1 : 0), depths: true },
   ];
+  const last = rowSpec.length; // index of the bottom row in rows (rows[0] is the entrance)
   const rooms = [{ id: 'start', name: 'Outside the Dungeon', x: G.width / 2, y: 45, start: true, row: 0 }];
   const rows = [[rooms[0]]];
   const xMin = 160, xMax = G.width - 160;
@@ -198,7 +206,7 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
   // the Vault pocket: the nest plus, often, one locked antechamber next to it
   const pocket = [nest];
   const adjacent = (r) => rooms.filter((o) => o !== r && tunnels.some(([a, b]) => (a === r.id && b === o.id) || (b === r.id && a === o.id)));
-  const anteCands = adjacent(nest).filter((o) => o.row >= 6 && degree(o) <= 3);
+  const anteCands = adjacent(nest).filter((o) => o.row >= last - 1 && degree(o) <= 3);
   let anteHas25 = false;
   if (anteCands.length && rnd() < 0.65) {
     const ante = anteCands[Math.floor(rnd() * anteCands.length)];
@@ -206,19 +214,35 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
     if (rnd() < 0.5) { assign(ante, { feature: 'artifact', artifact: 25, name: 'Treasure Antechamber' }); anteHas25 = true; }
     else assign(ante, { feature: 'major', majorSecret: true, name: 'Sealed Reliquary' });
   }
-  placeArtifact(5, rows[2]);
-  placeArtifact(7, rows[3]);
-  placeArtifact(10, [...rows[4]]);
-  placeArtifact(15, [...rows[4], ...rows[5]]);
-  placeArtifact(20, [...rows[5], ...rows[6]]);
-  if (!anteHas25) placeArtifact(25, [...rows[6], ...rows[7]]);
+  if (large) {
+    placeArtifact(5, rows[2]);
+    placeArtifact(7, rows[3]);
+    placeArtifact(10, rows[4]);
+    placeArtifact(10, [...rows[4], ...rows[5]]);
+    placeArtifact(15, rows[5]);
+    placeArtifact(15, [...rows[5], ...rows[6]]);
+    placeArtifact(20, [...rows[6], ...rows[7]]);
+    placeArtifact(20, rows[7]);
+    if (!anteHas25) placeArtifact(25, [...rows[7], ...rows[8]]);
+  } else {
+    placeArtifact(5, rows[2]);
+    placeArtifact(7, rows[3]);
+    placeArtifact(10, [...rows[4]]);
+    placeArtifact(15, [...rows[4], ...rows[5]]);
+    placeArtifact(20, [...rows[5], ...rows[6]]);
+    if (!anteHas25) placeArtifact(25, [...rows[6], ...rows[7]]);
+  }
   const dealt = (pool, list) => { const free = shuf(freeIn(list)); for (const f of pool) { const r = free.pop(); if (!r) break; assign(r, f); } };
   const featureDefs = {
     market: () => ({ feature: 'market', market: true }), crystal: () => ({ feature: 'crystal', crystal: true }), fountain: () => ({ feature: 'fountain', fountain: true }),
     monkey: () => ({ feature: 'monkey', monkeyShrine: true }), major: () => ({ feature: 'major', majorSecret: true }), minor: () => ({ feature: 'minor', minorSecrets: 2 }), plain: () => ({ feature: 'plain' }),
   };
-  const surfacePool = ['market', 'crystal', 'fountain', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain', 'plain'].map((k) => featureDefs[k]());
-  const depthsPool = ['market', 'market', 'crystal', 'crystal', 'crystal', 'fountain', 'fountain', 'monkey', 'major', 'major', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain'].map((k) => featureDefs[k]());
+  const surfaceKinds = ['market', 'crystal', 'fountain', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain', 'plain'];
+  const depthsKinds = ['market', 'market', 'crystal', 'crystal', 'crystal', 'fountain', 'fountain', 'monkey', 'major', 'major', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain'];
+  // the big map: more of everything for more thieves (a second surface market and crystal cave, and so on)
+  if (large) { surfaceKinds.push('market', 'crystal', 'minor', 'minor'); depthsKinds.push('market', 'crystal', 'fountain', 'major', 'major', 'minor', 'minor', 'minor'); }
+  const surfacePool = surfaceKinds.map((k) => featureDefs[k]());
+  const depthsPool = depthsKinds.map((k) => featureDefs[k]());
   // never a crystal cave directly off the entrance row
   dealt(surfacePool, surface.filter((r) => r.row !== 1 || true));
   dealt(depthsPool, depths);
@@ -258,7 +282,7 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
   // side of the map so it never passes under other rooms
   const side = rnd() < 0.5 ? 'left' : 'right';
   const edgeDist = (r) => (side === 'left' ? r.x : G.width - r.x);
-  const deepRooms = rooms.filter((r) => r.row >= 5 && !inPocket(r.id)).sort((a, b) => edgeDist(a) - edgeDist(b));
+  const deepRooms = rooms.filter((r) => r.row >= last - 2 && !inPocket(r.id)).sort((a, b) => edgeDist(a) - edgeDist(b));
   const highRooms = rooms.filter((r) => r.row >= 1 && r.row <= 2).sort((a, b) => edgeDist(a) - edgeDist(b));
   if (deepRooms[0] && highRooms[0]) tunnels.push([highRooms[0].id, deepRooms[0].id, { locked: true, shortcut: side }]);
   // orient one-way tunnels: prefer pointing away from the entrance, then validate escape routes

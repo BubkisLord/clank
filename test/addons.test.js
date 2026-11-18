@@ -46,11 +46,11 @@ test('ticking an add-on switches on its settings; unticking switches off only wh
   g.chooseAddons([DP]);
   assert.equal(g.options.dragonPresence, true);
   g.chooseAddons([DP, MC, CI]);
-  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: true, darkness: false });
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: true, darkness: false, largeParty: false });
   g.setOption('darkness', true); // the host's own choice
   g.setOption('caveIns', false);
   g.chooseAddons([DP, CI]); // untick Mine Carts
-  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: true }, 'the host turned cave-ins off by hand: unticking another add-on leaves it');
+  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: true, largeParty: false }, 'the host turned cave-ins off by hand: unticking another add-on leaves it');
   g.chooseAddons([DP]);
   assert.equal(g.options.modifiers.darkness, true);
   // a deck asking for the same thing keeps it on when the add-on goes

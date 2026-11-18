@@ -1,13 +1,15 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
+import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
 import { BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
 
-const COLORS = ['red', 'blue', 'green', 'yellow'];
-const MAX_PLAYERS = 4;
+const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'pink'];
+const MAX_PLAYERS = 4, MAX_LARGE = 6; // the 4-6 players modifier (options.modifiers.largeParty) seats six
+// starting Clank! by seat: later seats move later, so they start with less
+const START_CLANK = { 5: [3, 2, 1, 1, 0], 6: [3, 2, 2, 1, 1, 0] };
 
 class GameError extends Error {}
 // Player names are shown to everyone: strip markup characters, collapse whitespace, cap length.
@@ -74,7 +76,7 @@ export class Game {
     this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: strength } }
     this.version = 0;
     this.createdAt = Date.now();
-    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, addons: [], addonNames: [], modifiers: Object.fromEntries(MODIFIERS.map((k) => [k, false])), dragonPresence: false, dragonAwareness: 'stirring' };
+    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, addons: [], addonNames: [], modifiers: { ...Object.fromEntries(MODIFIERS.map((k) => [k, false])), largeParty: false }, dragonPresence: false, dragonAwareness: 'stirring' };
     this.deck = BASE_DECK;
     this.addons = []; // add-on packs shuffled into the deck
     this.customCards = [];
@@ -83,6 +85,10 @@ export class Game {
   setOption(key, value) {
     if (this.phase !== 'lobby') fail('Options can only be changed before the game starts');
     if (MODIFIERS.includes(key)) this.options.modifiers[key] = !!value;
+    else if (key === 'largeParty') {
+      if (!value && this.players.length > MAX_PLAYERS) fail(`Remove players first: without 4-6 players a game seats ${MAX_PLAYERS}`);
+      this.options.modifiers.largeParty = !!value;
+    }
     else if (key === 'dragonPresence') this.options.dragonPresence = !!value;
     else if (key === 'dragonAwareness' && AWARENESS[value]) this.options.dragonAwareness = value;
     else if (key === 'botLevel' && LEVELS[value]) this.options.botLevel = value;
@@ -149,7 +155,7 @@ export class Game {
   // ---------------- lobby ----------------
   addPlayer(name, { bot = false } = {}) {
     if (this.phase !== 'lobby') fail('Game already started');
-    if (this.players.length >= MAX_PLAYERS) fail('Game is full');
+    if (this.players.length >= this.maxPlayers()) fail('Game is full');
     const p = {
       id: uid('p'), token: uid('t') + uid('t'), name: cleanName(name),
       color: COLORS[this.players.length], connected: true,
@@ -164,6 +170,8 @@ export class Game {
     this.log(`${p.name} joined`);
     return p;
   }
+
+  maxPlayers() { return this.options.modifiers.largeParty ? MAX_LARGE : MAX_PLAYERS; }
 
   removePlayer(pid, reason = 'left') {
     if (this.phase !== 'lobby') return;
@@ -183,7 +191,9 @@ export class Game {
     const n = this.players.length;
     if (n < 1) fail('Need at least 1 player');
     this.phase = 'playing';
-    this.board = generateBoard();
+    const large = !!this.options.modifiers.largeParty;
+    this.board = generateBoard(undefined, { large });
+    if (large) this.log('4-6 players: a bigger dungeon with a fifth Depths row and three more artifacts, and more in the market.');
     this.log('A new dungeon has been carved out for this heist.');
 
     // the deck and every add-on, shuffled together (a card in more than one pack adds up its copies)
@@ -210,11 +220,12 @@ export class Game {
     this.dungeonRow = [null, null, null, null, null, null];
     this.dungeonDiscard = [];
     this.reserve = buildReserve();
+    if (large) for (const k of Object.keys(this.reserve)) this.reserve[k] = Math.ceil(this.reserve[k] * 1.5);
     this.clankArea = {};
     this.bag = { black: DRAGON_CUBES };
     this.setAside = { black: 0 };
     this.rage = RAGE_START[Math.max(2, n)] ?? 0;
-    this.market = { masterKey: 2, backpack: 2, crowns: [10, 9, 8] };
+    this.market = large ? { masterKey: 3, backpack: 3, crowns: [10, 9, 8, 7] } : { masterKey: 2, backpack: 2, crowns: [10, 9, 8] };
     this.masteryTokens = n;
     this.countdown = null;
     this.queue = [];
@@ -223,16 +234,20 @@ export class Game {
     this.turn = null;
     this.turnNumber = 0;
 
-    // artifacts: remove some at random with fewer than 4 players
-    const arts = shuffle([...ARTIFACTS]);
-    const removeCount = n >= 4 ? 0 : n === 3 ? 1 : 2;
-    const removed = arts.slice(0, removeCount);
+    // artifacts: remove some at random with fewer players (fewer than 4 on the base map, 5 on the big one)
+    const full = large ? 5 : 4;
+    const removeCount = Math.max(0, Math.min(full - n, large ? 3 : 2));
+    const artRooms = shuffle(this.board.rooms.filter((r) => r.artifact));
+    const removedRooms = new Set(artRooms.slice(0, removeCount).map((r) => r.id));
+    const removed = artRooms.slice(0, removeCount).map((r) => r.artifact).sort((a, b) => a - b);
     this.rooms = {};
-    const majors = shuffle(buildSecretStack(MAJOR_SECRETS));
-    const minors = shuffle(buildSecretStack(MINOR_SECRETS));
+    // the big map has more secret rooms: two sets of tokens
+    const stack = (list) => shuffle(large ? [...buildSecretStack(list), ...buildSecretStack(list)] : buildSecretStack(list));
+    const majors = stack(MAJOR_SECRETS);
+    const minors = stack(MINOR_SECRETS);
     for (const r of this.board.rooms) {
       const rs = { artifact: null, majorSecret: null, minorSecrets: [], monkeyIdols: 0 };
-      if (r.artifact && !removed.includes(r.artifact)) rs.artifact = r.artifact;
+      if (r.artifact && !removedRooms.has(r.id)) rs.artifact = r.artifact;
       if (r.majorSecret) rs.majorSecret = majors.pop() || null;
       if (r.minorSecrets) for (let i = 0; i < r.minorSecrets; i++) { const s = minors.pop(); if (s) rs.minorSecrets.push(s); }
       if (r.monkeyShrine) rs.monkeyIdols = 3;
@@ -252,7 +267,7 @@ export class Game {
       this.bag[p.id] = 0;
       this.drawCards(p, 5, true);
     });
-    const startClank = [3, 2, 1, 0];
+    const startClank = START_CLANK[n] || [3, 2, 1, 0];
     this.players.forEach((p, i) => { this.addClank(p, startClank[i] || 0); });
 
     // dungeon row without dragon symbols

@@ -26,6 +26,7 @@
   const okMoves = () => (state.legal?.moves || []).filter((m) => m.ok);
   const canBuy = () => !!(state.legal && (state.legal.acquirable?.length || state.legal.reserveBuy?.length));
   const near = (a, b) => state.board.tunnels.some((t) => !t.collapsed && !t.cart && ((t.from === a && t.to === b) || (t.to === a && t.from === b)));
+  const dragonRoom = () => (state.dragonToken?.room ? [`[data-room="${state.dragonToken.room}"]`, '.dragon-token'] : []);
   const ic = (s) => `<b class="tut-k">${s}</b>`;
 
   // ---------- scripted steps ----------
@@ -149,11 +150,13 @@
   const SCRIPTS = {
     basics: OPENING,
     dragonPresence: lessonIntro('dragonPresence', [
-      { id: 'dp-token', block: true, target: () => ['.dragon-token'], tab: 'map', title: 'The dragon is loose',
-        text: 'The dragon starts in its nest, deep in the Depths, and moves through the Depths every round. It cannot see you: it <b>hears</b> you. Every Clank! made down there tells it where to go, and 👂 marks the room it is heading for.' },
-      { id: 'dp-bite', block: true, title: 'If it finds you',
-        text: 'When the dragon finds you it <b>bites for 2 damage</b>. While you share its room, its attacks hit you for <b>double damage</b>. Start your turn in its room and you get +1 Boot to flee.<p>It follows your scent for a while after finding you. Getting back to the surface shakes it off.</p>' },
-    ], '<b>Smoke Bomb</b> and <b>Scale Cloak</b> make the dragon lose your scent. <b>Dragon Spotter</b> shows where it will move next. <b>Dragon Bell</b> makes your rival noisy instead of you. The <b>Wyrm Cultist</b> is a monster: beat it with 3 Swords for Gold.'),
+      { id: 'dp-token', block: true, target: dragonRoom, tab: 'map', title: 'The dragon is loose',
+        text: 'The dragon is <b>in the dungeon</b> now: here, in its nest at the very bottom. Each round it prowls a room or two through the Depths, and it lunges one more room after every dragon attack. It never comes above the Depths.' },
+      { id: 'dp-hear', block: true, target: () => roomsWhere((r) => r.depths), tab: 'map', title: 'It hunts by sound',
+        text: 'It cannot see you, but it <b>hears</b> you. Clank! you make anywhere in the Depths tells it where to go, and 👂 marks the room it is heading for. Up above the Depths it cannot hear you at all.<p>Quiet cards are your best friend down here.</p>' },
+      { id: 'dp-bite', block: true, target: dragonRoom, tab: 'map', title: 'If it finds you',
+        text: `It <b>bites for 2 damage</b>, and while you share its room its attacks hit you for <b>double</b>. Start your turn there and you get ${ic(`+1 ${RES_ICON.boots} Boot`)} to flee.<p>Once it has your scent it follows you for a few rounds, even if you stay quiet. Getting back above the Depths shakes it off.</p>` },
+    ], '<b>Smoke Bomb</b> and <b>Scale Cloak</b>: the dragon loses your scent.<p><b>Dragon Spotter</b>: see where it moves next.</p><p><b>Dragon Bell</b>: your rival makes the noise, not you.</p><p><b>Wyrm Cultist</b>: a monster, 3 Swords for Gold.</p>'),
     caveIns: lessonIntro('caveIns', [
       { id: 'ci-rule', block: true, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'The ceiling is unstable',
         text: 'Every dragon attack brings down one tunnel in the Depths. Rubble ✕ blocks it for everyone. Two have fallen already. A tunnel only falls if every room can still reach the exit, so you can never be trapped completely, but your way home may get longer.' },

@@ -7,7 +7,7 @@ let ws = null;
 let state = null;
 let me = null;           // my player id
 let teleportMode = false;
-const COLOR = { red: '#e74c3c', blue: '#3498db', green: '#2ecc71', yellow: '#f1c40f' };
+const COLOR = { red: '#e74c3c', blue: '#3498db', green: '#2ecc71', yellow: '#f1c40f', purple: '#9b59b6', pink: '#ff79c6' };
 // Background art per room type (public/assets/tiles) and per card kind (public/assets/cards)
 // A flooded room keeps its own art with water over it, except plain rooms, which get the flooded hall.
 function tileFor(r) {
@@ -166,6 +166,7 @@ const MODIFIERS = [
   ['flooding', 'Flooded rooms', 'About a third of the Depths is flooded. Swimming between flooded rooms costs 1 extra Boot, and you must reach a dry room each turn or take 1 damage.'],
   ['mineCarts', 'Mine carts', 'A few cart tracks link distant rooms. Ride one for 1 Boot, but the rattle makes 2 Clank!.'],
   ['darkness', 'Darkness', 'The Depths are dark: you only see the room you are in and the rooms next to it, and remember what you saw.'],
+  ['largeParty', '4-6 players', 'Seats up to six. A bigger dungeon with a fifth Depths row, three more artifacts (a second 10, 15 and 20), more secrets, and 3 Keys, 3 Backpacks and 4 Crowns in the market.'],
 ];
 let deckList = null;
 // the lobby's add-on dropdown stays open across re-renders until you click elsewhere or press Escape
@@ -373,8 +374,9 @@ function render() {
     $('shareLink').textContent = `${location.origin}/?g=${state.code}`;
     const host = state.players[0].id === me;
     $('waitPlayers').innerHTML = state.players.map((p, i) => `<li style="border-color:${COLOR[p.color]}"><span>${esc(p.name)}${i === 0 ? ' <em>host</em>' : ''}${p.id === me ? ' <em>you</em>' : ''}${p.bot ? ` <em>${esc(p.botStyle || 'computer')}</em>` : ''}</span>${host && i > 0 ? `<button class="kick" data-kick="${p.id}" title="Remove ${esc(p.name)} from the game">${p.bot ? 'Remove' : 'Kick'}</button>` : ''}</li>`).join('')
-      + (host && state.players.length < 4 ? `<li class="addbot"><button id="addBot" title="Add a computer-controlled player">＋ Add a bot player</button></li>` : '');
+      + (host && state.players.length < (state.options?.modifiers?.largeParty ? 6 : 4) ? `<li class="addbot"><button id="addBot" title="Add a computer-controlled player">＋ Add a bot player</button></li>` : '');
     if ($('addBot')) $('addBot').onclick = () => send({ type: 'addBot' });
+    $('seatHint').textContent = state.options?.modifiers?.largeParty ? 'Seats up to 6 (4-6 players).' : '2–4 players recommended (tick 4-6 players for more).';
     $('waitPlayers').querySelectorAll('[data-kick]').forEach((b) => { b.onclick = () => { if (state.players.find((x) => x.id === b.dataset.kick)?.bot) return send({ type: 'kick', playerId: b.dataset.kick }); askConfirm(`Remove ${b.title.replace('Remove ', '').replace(' from the game', '')} from the game?`, { ok: 'Kick', danger: true }).then((yes) => { if (yes) send({ type: 'kick', playerId: b.dataset.kick }); }); }; });
     $('startBtn').disabled = !host;
     const o = state.options || {};
@@ -422,6 +424,7 @@ function render() {
 }
 
 function renderPlayers() {
+  $('players').classList.toggle('many', state.players.length > 4);
   $('players').innerHTML = state.players.map((p) => {
     const st = p.status === 'in' ? room(p.room).name : p.status === 'escaped' ? 'Escaped the dungeon' : p.koRescued ? 'Knocked out · rescued' : 'Knocked out · lost';
     const secretIcons = p.secrets.map((sx) => ({ chalice: '🏆', dragon_egg: '🥚', treasure: '💰', greater_treasure: '💰' }[sx.id] || '🧪')).join('');

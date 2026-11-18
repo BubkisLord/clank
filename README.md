@@ -44,7 +44,7 @@ games list and only their owner can join them.
 npm test
 ```
 
-Runs random-play simulations (bots take random legal actions for 2–4 players) and checks the
+Runs random-play simulations (bots take random legal actions for 2–6 players) and checks the
 engine's invariants: games end, cube accounting stays consistent, deck has 100 cards.
 
 Every test file seeds the engine's random source (`seedRandom` in `server/game/util.js`), so dungeons,
@@ -100,6 +100,13 @@ Every game uses a freshly generated dungeon and turns end automatically.
   - *Darkness*: in the Depths you see your own room and the rooms next to it; rooms you have seen
     show what they held when you last saw them, the rest are blank. Bots only chase artifacts they
     have seen and explore for the rest (they still route by the true tunnel hazards).
+  - *4-6 players*: seats up to six (purple and pink join the colours). The dungeon is bigger
+    (1900×1130, 5–6 rooms a row and a fifth Depths row) and holds ten artifacts: a second 10, 15
+    and 20. More secret rooms (two sets of secret tokens), a second surface market and crystal cave,
+    3 Master Keys, 3 Backpacks and Crowns 10/9/8/7 in the market, and half as many again of each
+    Reserve card. Starting Clank! by seat is 3 2 1 1 0 for five and 3 2 2 1 1 0 for six. With
+    fewer than five players, one artifact room per missing player is removed (at most three).
+    Unticking it is refused while more than four are seated.
 - **Deck and add-ons**: the host picks one deck (a full dungeon deck, such as the base game) and
   ticks any number of add-ons, whose cards are shuffled in (the whole dungeon deck holds at most 200
   cards; a card in several packs adds up its copies). Built-in add-ons: *Sunken Treasures* (turns on
@@ -120,7 +127,7 @@ Full turn structure, dungeon row refill with dragon attacks (once per refill), D
 Arrive/Acquire/Use/Defeat text, Reserve (Mercenary/Explore/Secret Tome/Goblin), tunnels
 (footprints, monsters, locks, one-way), Crystal Caves, Fountains of Healing, Market (7 gold:
 Master Key, Backpack, Crowns 10/9/8), Monkey Idols, Major/Minor secrets, artifacts & rage track
-(2 2 3 3 4 4 5, start space by player count, artifacts removed for 2–3 players), negative Clank!,
+(2 2 3 3 4 4 5, start space by player count, artifacts removed for 2–3 players, or 2–4 on the 4-6 players map), negative Clank!,
 running out of cubes, knock-out/rescue rules, Mastery token (20), Countdown Track
 (+1/+2/+3 cube attacks, then everyone remaining is knocked out), tie-break by artifact value.
 

@@ -44,7 +44,9 @@ export class Board {
   toJSON() { return { name: this.name, geometry: this.geometry, rooms: this.rooms, tunnels: this.tunnels.map(([a, b, o = {}]) => ({ from: a, to: b, ...o })) }; }
 }
 
-const RANDOM_GEOMETRY = { width: 1500, height: 1000, roomW: 180, roomH: 78, depthsY: 470 };
+// centre-to-centre: roomW 180 plus 60 of tunnel, room for a two-icon label
+const MIN_ROOM_GAP_X = 240;
+const RANDOM_GEOMETRY = { width: 1500, height: 1000, roomW: 180, roomH: 78, depthsY: 500 };
 
 // --- geometry helpers for the generator ---
 function segIntersectsRect(p, q, cx, cy, hw, hh) {
@@ -98,20 +100,24 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31)) {
   // --- rooms on a jittered grid (wide canvas, generous row spacing) ---
   const G = RANDOM_GEOMETRY;
   const rowSpec = [
-    { y: 175, n: 4, depths: false }, { y: 295, n: 5, depths: false }, { y: 410, n: 5, depths: false },
-    { y: 540, n: 5, depths: true }, { y: 660, n: 5, depths: true }, { y: 780, n: 5, depths: true }, { y: 910, n: 4 + (rnd() < 0.5 ? 1 : 0), depths: true },
+    { y: 175, n: 4, depths: false }, { y: 305, n: 5, depths: false }, { y: 435, n: 5, depths: false },
+    { y: 565, n: 5, depths: true }, { y: 695, n: 5, depths: true }, { y: 825, n: 5, depths: true }, { y: 950, n: 4 + (rnd() < 0.5 ? 1 : 0), depths: true },
   ];
-  const rooms = [{ id: 'start', name: 'Outside the Dungeon', x: G.width / 2, y: 55, start: true, row: 0 }];
+  const rooms = [{ id: 'start', name: 'Outside the Dungeon', x: G.width / 2, y: 45, start: true, row: 0 }];
   const rows = [[rooms[0]]];
   const xMin = 160, xMax = G.width - 160;
   rowSpec.forEach((spec, ri) => {
     const row = [];
     for (let i = 0; i < spec.n; i++) {
       const x = Math.round(Math.min(xMax, Math.max(xMin, xMin + ((xMax - xMin) * (i + 0.5)) / spec.n + (rnd() - 0.5) * 80)));
-      const y = Math.round(spec.y + (rnd() - 0.5) * 30);
+      const y = Math.round(spec.y + (rnd() - 0.5) * 10);
       const r = { id: `r${ri + 1}_${i}`, name: '', x, y, depths: spec.depths, row: ri + 1 };
       row.push(r); rooms.push(r);
     }
+    // keep neighbours far enough apart that the tunnel between them (and its hazard label) shows:
+    // rows are 130 apart, so with roomH 78 and ±5 jitter at least ~42 of every vertical tunnel is visible
+    for (let i = 1; i < row.length; i++) row[i].x = Math.max(row[i].x, row[i - 1].x + MIN_ROOM_GAP_X);
+    for (let i = row.length - 1; i >= 0; i--) row[i].x = Math.min(row[i].x, i + 1 < row.length ? row[i + 1].x - MIN_ROOM_GAP_X : xMax);
     rows.push(row);
   });
 
@@ -371,7 +377,7 @@ export function addMineCarts(board, rnd = rand) {
   const ok = rooms.filter((r) => open[r.id] != null);
   // clearance: the widest gap (from CLEARANCES) the line keeps from every other room's box; the rail is
   // drawn under the rooms, so a narrow gap still reads, but roomier lines are preferred
-  const CLEARANCES = [12, 8, 5, 2], MIN_SHOWN = 110;
+  const CLEARANCES = [12, 8, 5, 2, 0], MIN_SHOWN = 110;
   const clearance = (a, b) => CLEARANCES.find((m) => !board.rooms.some((r) => r !== a && r !== b && segIntersectsRect(a, b, r.x, r.y, G.roomW / 2 + m, G.roomH / 2 + m)));
   const straight = board.tunnels.filter(([, , o]) => !o?.shortcut && !o?.cart);
   const cands = [];

@@ -45,9 +45,11 @@ function cleanEndScore(v, where) {
 }
 // numeric effect keys and their allowed range
 const NUM = { skill: [0, 10], swords: [0, 10], boots: [0, 10], gold: [0, 10], heal: [0, 10], clank: [-10, 10], draw: [0, 5], teleport: [0, 3], othersClank: [0, 5], allClank: [0, 5], gemDiscount: [0, 5], goldBonus: [0, 5], returnDragonCubes: [0, 10], rage: [-3, 3] };
-const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn'];
+const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'light'];
+// Darkness: which kind of unexplored Depths room a reveal effect shows
+export const REVEAL = ['artifact', 'fountain', 'monkeyShrine', 'market', 'crystal', 'secret'];
 // the order applyEffect handles keys in; one effect object is split into single-key "atoms" in this order
-const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn'];
+const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'light', 'reveal'];
 // which effect lists each kind of card may have
 const SLOTS = { companion: ['play', 'acquire', 'arrive', 'discard'], device: ['use', 'acquire', 'arrive'], monster: ['defeat', 'arrive'] };
 
@@ -80,6 +82,7 @@ export function cleanEffects(list, where, depth = 0) {
       const v = e[k];
       if (k in NUM) { const n = int(k === 'returnDragonCubes' && v === true ? 3 : v, NUM[k][0], NUM[k][1], `${where}: ${k}`); if (n) out.push({ [k]: n }); }
       else if (BOOL.includes(k)) { if (v) out.push({ [k]: true }); }
+      else if (k === 'reveal') { if (!REVEAL.includes(v)) bad(`${where}: unknown room to reveal "${v}"`); out.push({ reveal: v }); }
       else if (k === 'flag') { if (!FLAGS.includes(v)) bad(`${where}: unknown flag "${v}"`); out.push({ flag: v }); }
       else if (k === 'buyTomes') out.push({ buyTomes: { gold: int(v?.gold, 0, 20, `${where}: tome price`), count: int(v?.count, 1, 3, `${where}: tome count`) } });
       else if (k === 'freeAcquire') {
@@ -191,6 +194,7 @@ export const BUILTIN_DECKS = [
   addon('dragon-presence', 'Dragon Presence', EXPANSIONS.dragonPresence, { dragonPresence: true }),
   addon('mine-carts', 'Mine Carts', EXPANSIONS.mineCarts, { mineCarts: true }),
   addon('cave-ins', 'Cave-ins', EXPANSIONS.caveIns, { caveIns: true }),
+  addon('darkness', 'Darkness', EXPANSIONS.darkness, { darkness: true }),
 ];
 export const BUILTIN_BY_ID = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d]));
 

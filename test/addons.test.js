@@ -147,3 +147,64 @@ test('Cave-ins add-on: Tremor brings down a tunnel when it arrives instead of a 
   assert.equal(g.board.tunnels.filter(([, , o]) => o?.collapsed).length, 1);
   assert.equal(g.attackSeq, attacks, 'no dragon attack');
 });
+
+// a Darkness game with the current player in a Depths room that has at least two neighbours
+function darkGame() {
+  for (let i = 0; i < 30; i++) {
+    const g = lobby();
+    g.chooseAddons([BUILTIN_BY_ID.darkness]);
+    g.start();
+    const p = g.currentPlayer();
+    const near = (id) => g.board.connectedRooms(id);
+    const room = g.board.rooms.find((r) => r.depths && near(r.id).length >= 2
+      && near(r.id).some((n) => near(n).some((m) => m !== r.id && g.board.room(m).depths && !near(r.id).includes(m))));
+    if (!room) continue;
+    p.room = room.id;
+    g.see(p);
+    return { g, p };
+  }
+  assert.fail('no suitable board');
+}
+const known = (g, p) => new Set(Object.keys(g.memory[p.id] || {}));
+
+test('Darkness add-on: Light lets you pick a room next to you and see the rooms around it', () => {
+  const { g, p } = darkGame();
+  assert.equal(g.options.modifiers.darkness, true);
+  const before = known(g, p);
+  p.hand = [makeCard('torch')];
+  g.act(p.id, { type: 'play', uid: p.hand[0].uid });
+  assert.equal(g.pending?.kind, 'light');
+  // pick the neighbour that shows something new
+  const opt = g.pending.options.find((o) => [...g.board.connectedRooms(o.room)].some((m) => g.board.room(m).depths && !before.has(m)));
+  g.act(p.id, { type: 'resolve', value: opt.value });
+  const after = known(g, p);
+  for (const m of g.board.connectedRooms(opt.room)) if (g.board.room(m).depths) assert.ok(after.has(m), `${m} is remembered`);
+  assert.ok(after.size > before.size);
+});
+
+test('Darkness add-on: Reveal shows one unexplored room of its kind; nothing without darkness', () => {
+  const { g, p } = darkGame();
+  const before = known(g, p);
+  const unexplored = (is) => g.board.rooms.filter((r) => r.depths && is(r) && !before.has(r.id)).map((r) => r.id);
+  const shrines = unexplored((r) => r.monkeyShrine);
+  g.dungeonRow[0] = makeCard('monkey_tracks');
+  g.turn.skill = 2;
+  g.act(p.id, { type: 'acquire', slot: 0 });
+  const gained = [...known(g, p)].filter((id) => !before.has(id));
+  assert.deepEqual(gained, shrines.slice(0, 1), 'the shrine, and nothing else');
+  // a room with an artifact still in it
+  const mid = known(g, p);
+  p.hand = [makeCard('vault_chart')];
+  g.act(p.id, { type: 'play', uid: p.hand[0].uid });
+  const found = [...known(g, p)].filter((id) => !mid.has(id));
+  assert.equal(found.length, 1);
+  assert.ok(g.rooms[found[0]].artifact);
+  // without darkness: no prompt, nothing remembered
+  const h = lobby(); h.start();
+  const q = h.currentPlayer();
+  q.hand = [makeCard('torch'), makeCard('wandering_cleric')];
+  h.act(q.id, { type: 'play', uid: q.hand[0].uid });
+  h.act(q.id, { type: 'play', uid: q.hand[0].uid });
+  assert.equal(h.pending, null);
+  assert.equal(Object.keys(h.memory?.[q.id] || {}).length, 0);
+});

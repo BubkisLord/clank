@@ -50,6 +50,16 @@ export const AWARENESS = {
   awake: { label: 'Wide awake', moves: 2, wakeMoves: 3, range: Infinity, fade: 0.75, scent: 3, scentPull: 4.5 },
 };
 
+// Darkness reveal effects: which unexplored Depths rooms each kind finds (artifact rooms only while they still hold one)
+const REVEAL_KINDS = {
+  artifact: { what: 'an artifact', none: 'artifact', is: (r, rs) => !!rs?.artifact },
+  fountain: { what: 'a Healing Fountain', none: 'fountain', is: (r) => !!r.fountain },
+  monkeyShrine: { what: 'the Monkey Shrine', none: 'Monkey Shrine', is: (r) => !!r.monkeyShrine },
+  market: { what: 'a Market', none: 'Market', is: (r) => !!r.market },
+  crystal: { what: 'a Crystal Cave', none: 'Crystal Cave', is: (r) => !!r.crystal },
+  secret: { what: 'a room with secrets', none: 'room with secrets', is: (r, rs) => !!(rs?.majorSecret || rs?.minorSecrets?.length) },
+};
+
 export class Game {
   constructor(code) {
     this.code = code;
@@ -276,7 +286,7 @@ export class Game {
 
   prompt(p, spec, resolve) {
     if (this.pending) throw new Error('prompt while pending');
-    this.pending = { pid: p.id, title: spec.title, options: spec.options, resolve };
+    this.pending = { pid: p.id, title: spec.title, options: spec.options, resolve, ...(spec.kind ? { kind: spec.kind } : {}) };
   }
 
   process(depth = 0) {
@@ -1002,9 +1012,35 @@ export class Game {
   // Remember the Depths rooms p can see now, as they are now (a copy: later changes are not seen).
   see(p) {
     const vis = p && this.visibleRooms(p);
-    if (!vis) return;
+    if (vis) this.remember(p, vis);
+  }
+  remember(p, ids) {
     const mem = (this.memory ||= {})[p.id] ||= {};
-    for (const id of vis) { const r = this.board.room(id); if (r?.depths) mem[id] = { room: { ...r }, rs: structuredClone(this.rooms[id]) }; }
+    for (const id of ids) { const r = this.board.room(id); if (r?.depths) mem[id] = { room: { ...r }, rs: structuredClone(this.rooms[id]) }; }
+  }
+
+  // Darkness card effect: pick a room next to you and see the rooms around it, as if you stood there
+  // (remembered as they are now). Without darkness there is nothing to light up.
+  light(p) {
+    if (!this.visibleRooms(p)) return;
+    const near = [...this.board.connectedRooms(p.room)].map((id) => this.board.room(id)).filter(Boolean);
+    const shine = (r) => {
+      this.remember(p, [r.id, ...this.board.connectedRooms(r.id)]);
+      this.log(`${p.name} holds up a light and sees further into the dark`);
+    };
+    if (near.length <= 1) return near[0] && shine(near[0]);
+    this.prompt(p, { title: 'Light: choose a room next to you to see the rooms around it', kind: 'light', options: near.map((r, i) => ({ label: r.name, value: i, room: r.id })) }, (v) => shine(near[v] || near[0]));
+  }
+
+  // Darkness card effect: learn where one unexplored Depths room of a kind is, and what it holds now.
+  reveal(p, kind) {
+    const K = REVEAL_KINDS[kind];
+    const vis = this.visibleRooms(p);
+    if (!K || !vis) return;
+    const dark = this.board.rooms.filter((r) => r.depths && K.is(r, this.rooms[r.id]) && !this.explored(p, r.id, vis));
+    if (!dark.length) return this.log(`${p.name} finds no unexplored ${K.none} left in the Depths`);
+    this.remember(p, [dark[Math.floor(rand() * dark.length)].id]);
+    this.log(`${p.name} learns where ${K.what} lies`);
   }
 
   // What p knows of a room's tokens: live when visible, the snapshot when remembered, null if never seen.

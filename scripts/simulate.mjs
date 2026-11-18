@@ -67,7 +67,7 @@ function play({ n, level, pace, addons = [], presence, mods = [] }, seed) {
 const configs = [];
 for (const n of [2, 3, 4]) for (const level of ['easy', 'medium', 'hard']) configs.push({ n, level, pace: 'mixed', presence: false });
 for (const pace of ['reckless', 'patient']) configs.push({ n: 3, level: 'medium', pace, presence: false });
-for (const addons of [['sunken-treasures'], ['promos'], ['sunken-treasures', 'promos'], ['dragon-presence'], ['mine-carts'], ['cave-ins'], ['sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins']]) configs.push({ n: 3, level: 'medium', pace: 'mixed', addons, presence: false });
+for (const addons of [['sunken-treasures'], ['promos'], ['sunken-treasures', 'promos'], ['dragon-presence'], ['mine-carts'], ['cave-ins'], ['darkness'], ['sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins', 'darkness']]) configs.push({ n: 3, level: 'medium', pace: 'mixed', addons, presence: false });
 configs.push({ n: 3, level: 'medium', pace: 'mixed', presence: true });
 for (const m of ['caveIns', 'flooding', 'mineCarts', 'darkness']) configs.push({ n: 3, level: 'medium', pace: 'mixed', presence: false, mods: [m] });
 

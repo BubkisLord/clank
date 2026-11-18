@@ -11,11 +11,12 @@ import promos from './promos.js';
 import dragonPresence from './dragon-presence.js';
 import mineCarts from './mine-carts.js';
 import caveIns from './cave-ins.js';
+import darkness from './darkness.js';
 
 // To add a new set of cards: create a file exporting an array and add it here.
 const DUNGEON_SETS = [monsters, devices, gems, companions];
 // Expansion cards are known to the game (so custom and built-in decks can use them) but are not in the base deck.
-export const EXPANSIONS = { sunken, promos, dragonPresence, mineCarts, caveIns };
+export const EXPANSIONS = { sunken, promos, dragonPresence, mineCarts, caveIns, darkness };
 
 export const CARD_DEFS = {};
 for (const set of [starting, reserve, ...DUNGEON_SETS, ...Object.values(EXPANSIONS)]) {

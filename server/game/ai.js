@@ -92,6 +92,8 @@ function effectValue(list, ctx) {
         if (e.dragonAttack) v -= 1.5;
         if (e.caveIn) v -= 0.3; // a random tunnel: as likely to block your own way home
         if (e.clearRubble) v += 0.2;
+        if (e.light) v += 0.3;
+        if (e.reveal) v += e.reveal === 'artifact' ? 0.6 : 0.3;
         if (e.buyTomes) v += 2;
         if (e.skillPerClank) v += 1.5;
         if (e.replaceRow) v += 0.3;
@@ -379,6 +381,11 @@ function resolvePrompt(game, p, pending) {
     const ctx = context(game, p);
     const valueOf = (o) => (o.card ? cardValue(game, p, CARD_DEFS[o.card.id], ctx) : 0);
     let pick;
+    if (pending.kind === 'light') { // Darkness: light up the room with the most unexplored Depths rooms around it
+        const vis = game.visibleRooms(p);
+        const gain = (o) => [...game.board.connectedRooms(o.room)].filter((id) => game.board.room(id)?.depths && !game.explored(p, id, vis)).length;
+        return { type: 'resolve', value: [...opts].sort((a, b) => gain(b) - gain(a))[0].value };
+    }
     if (title.includes('trash')) {
         const order = (o) => (o.value == null ? 0 : o.card?.id === 'stumble' ? 3 : o.card?.id === 'burgle' ? 2 : -1);
         pick = [...opts].sort((a, b) => order(b) - order(a))[0];

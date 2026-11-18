@@ -118,8 +118,8 @@ test('a game plays to the end with a custom deck, and clients get the custom car
 
 test('built-in add-ons hold the right cards, keep their ids and play to the end with the base deck', () => {
   const totals = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d.cards.reduce((s, c) => s + c.qty, 0)]));
-  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 10 });
-  assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'addon', 'addon', 'addon', 'addon', 'addon']);
+  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 10, darkness: 10 });
+  assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'addon', 'addon', 'addon', 'addon', 'addon', 'addon']);
   for (const deck of BUILTIN_DECKS) {
     assert.deepEqual(registerDeck(deck).custom, [], `${deck.id}: every card is a known card`);
     assert.deepEqual(registerDeck(cleanDeck(copy(deck))).custom, [], `${deck.id}: survives a clone`);
@@ -160,7 +160,7 @@ test('the deck store saves, lists, loads and deletes decks; the base deck is rea
   assert.throws(() => store.deleteDeck('base'), DeckError);
   assert.throws(() => store.saveDeck(edited, 'sunken-treasures'), /read-only/);
   assert.throws(() => store.deleteDeck('cave-ins'), DeckError);
-  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins']);
+  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins', 'darkness']);
   assert.equal(store.getDeck('promos').name, 'Promos');
   assert.equal(store.listDecks().find((d) => d.id === saved.id).type, 'deck', 'decks saved before add-ons are decks');
   assert.throws(() => store.saveDeck(edited, '../../etc/passwd'), /No such deck/);

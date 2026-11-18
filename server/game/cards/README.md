@@ -57,6 +57,8 @@ Effects are plain objects processed by `../effects.js`. Available keys:
 | `{ flag: 'foreseeDragon' }` | Dragon Presence: you see the dragon's next move this turn |
 | `{ flag: 'quietCarts' }` | Mine carts: rides make no Clank! this turn |
 | `{ clearRubble: true }` | Cave-ins: reopen every collapsed tunnel next to your room |
+| `{ light: true }` | Darkness: pick a room next to you and see (remember) the rooms around it |
+| `{ reveal: 'artifact' \| 'fountain' \| 'monkeyShrine' \| 'market' \| 'crystal' \| 'secret' }` | Darkness: learn where one unexplored Depths room of that kind is, as it is now |
 | `{ caveIn: true }` | A random Depths tunnel collapses (never cutting anyone off), even without the Cave-ins modifier |
 | `{ returnToHand: true }` | put this card back into your hand (use in a `discard` slot) |
 | `{ fn: (game, player, card) => void }` | escape hatch for anything else |
@@ -67,7 +69,7 @@ Conditions for `when`: `{ has: 'crown' | 'artifact' | 'monkeyIdol' | 'chalice' }
 ## Expansions
 
 `sunken-treasures.js` and `promos.js` hold expansion cards, and `dragon-presence.js`, `mine-carts.js` and
-`cave-ins.js` hold small original sets for the optional rules. They are registered in `CARD_DEFS` but are
+`cave-ins.js` and `darkness.js` hold small original sets for the optional rules. They are registered in `CARD_DEFS` but are
 not in the base deck; `decks.js` turns each into a read-only built-in add-on that a game can shuffle in.
 
 ## Custom decks (Deck Workshop)

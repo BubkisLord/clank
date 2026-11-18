@@ -6,15 +6,16 @@
     ['Gain', [['skill', '+ Skill'], ['swords', '+ Swords'], ['boots', '+ Boots'], ['gold', '+ Gold'], ['heal', 'Heal'], ['draw', 'Draw cards'], ['clank', 'Clank! (negative removes)']]],
     ['Move', [['teleport', 'Teleport'], ['flag:ignoreMonsterTunnels', 'Ignore monsters in tunnels'], ['flag:ignoreCrystalCaves', 'No stopping in Crystal Caves'], ['flag:waterBreathing', 'Breathe underwater this turn']]],
     ['Dragon Presence', [['flag:foreseeDragon', "See the dragon's next move this turn"], ['clearScent', 'Cover your tracks (dragon loses your scent)']]],
-    ['Map modifiers', [['flag:quietCarts', 'Mine cart rides make no Clank! this turn'], ['clearRubble', 'Clear rubble from collapsed tunnels here'], ['caveIn', 'A Depths tunnel caves in']]],
+    ['Map modifiers', [['flag:quietCarts', 'Mine cart rides make no Clank! this turn'], ['clearRubble', 'Clear rubble from collapsed tunnels here'], ['caveIn', 'A Depths tunnel caves in'], ['light', 'Light: see around a room next to you'], ['reveal', 'Reveal an unexplored room']]],
     ['Others & dragon', [['othersClank', 'Each other player adds Clank!'], ['allClank', 'Every player adds Clank!'], ['dragonAttack', 'Dragon attack'], ['returnDragonCubes', 'Return set-aside dragon cubes (up to)'], ['rage', 'Move the Dragon marker (negative moves down)']]],
     ['Cards', [['trash', 'Trash a card'], ['discardThen', 'Discard a card, then…'], ['replaceRow', 'Replace a Dungeon Row card'], ['gemDiscount', 'Gems cost less this turn'], ['goldBonus', 'Extra gold each time you gain gold'], ['buyTomes', 'Pay gold for Secret Tomes'], ['takeAdjacentSecret', 'Take a secret from an adjacent room'], ['freeAcquire', 'Acquire a row card for free'], ['returnToHand', 'Return this card to your hand']]],
     ['Logic', [['choose', 'Choose…'], ['when', 'If…, then'], ['skillPerClank', '+1 Skill per Clank! this turn']]],
   ];
   const TYPE_LABEL = Object.fromEntries(TYPES.flatMap(([, l]) => l));
-  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn'];
+  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'light', 'reveal'];
   const CONDS = [['monkeyIdol', 'you have a Monkey Idol'], ['artifact', 'you have an Artifact'], ['crown', 'you have a Crown'], ['chalice', 'you have the Chalice'], ['otherCompanion', 'another Companion is in play'], ['inPlayOrDiscard', 'a card is in your play area or discard pile'], ['inFlooded', 'you are in a flooded room']];
   const condKey = (w) => (w.otherCompanion ? 'otherCompanion' : w.inFlooded ? 'inFlooded' : w.inPlayOrDiscard ? 'inPlayOrDiscard' : w.has);
+  const REVEALS = [['artifact', 'a room with an artifact'], ['fountain', 'a Healing Fountain'], ['monkeyShrine', 'the Monkey Shrine'], ['market', 'a Market'], ['crystal', 'a Crystal Cave'], ['secret', 'a room with secrets']];
   const ZONES = [['hand', 'hand'], ['playArea', 'play area'], ['discard', 'discard pile']];
   const SLOTS = { companion: [['play', 'When played'], ['acquire', 'When acquired'], ['discard', 'When you discard it'], ['arrive', 'When it arrives in the row']], device: [['use', 'When acquired (used at once)'], ['arrive', 'When it arrives in the row']], monster: [['defeat', 'When defeated'], ['arrive', 'When it arrives in the row']] };
   const SUBTYPES = [['companion', 'Companion'], ['equipment', 'Item'], ['action', 'Action'], ['gem', 'Gem']];
@@ -34,6 +35,7 @@
     if (t === 'when') return { when: { has: 'artifact' }, effects: [{ skill: 2 }] };
     if (t === 'buyTomes') return { buyTomes: { gold: 7, count: 2 } };
     if (t === 'freeAcquire') return { freeAcquire: { max: 3 } };
+    if (t === 'reveal') return { reveal: 'artifact' };
     return { [t]: true };
   };
   // split { skill: 2, draw: 1 } into [{ skill: 2 }, { draw: 1 }] so every row edits one effect
@@ -83,6 +85,8 @@
       case 'flag:quietCarts': return 'Mine cart rides make no Clank! this turn';
       case 'clearRubble': return 'Clear the rubble from collapsed tunnels next to your room';
       case 'caveIn': return 'A tunnel in the Depths caves in';
+      case 'light': return 'Light: pick a room next to you and see the rooms around it';
+      case 'reveal': return `Reveal ${REVEALS.find(([k]) => k === e.reveal)?.[1] || 'a room'}`;
       case 'buyTomes': return `Pay ${e.buyTomes.gold} Gold to gain ${e.buyTomes.count === 1 ? 'a Secret Tome' : `${e.buyTomes.count} Secret Tomes`}`;
       case 'trash': return `${e.trash.optional ? 'You may trash' : 'Trash'} ${e.trash.match ? `a ${cardName(e.trash.match)}` : 'a card'}`;
       case 'discardThen': return `Discard a card to: ${phrase(e.discardThen)}`;
@@ -432,6 +436,7 @@
     else if (t === 'buyTomes') params = `<label>gold <input type="number" data-ref="${r}" data-act="tomeGold" value="${e.buyTomes.gold}" min="0" max="20" ${dis}></label><label>tomes <input type="number" data-ref="${r}" data-act="tomeCount" value="${e.buyTomes.count}" min="1" max="3" ${dis}></label>`;
     else if (t === 'freeAcquire') params = `<label>costing up to <input type="number" data-ref="${r}" data-act="freeMax" value="${e.freeAcquire.max}" min="0" max="20" ${dis}></label>
       <select data-ref="${r}" data-act="freeTag" ${dis} aria-label="Card type"><option value="">any card</option>${SUBTYPES.map(([k, l]) => `<option value="${k}" ${e.freeAcquire.tag === k ? 'selected' : ''}>${l.toLowerCase()}s only</option>`).join('')}</select>`;
+    else if (t === 'reveal') params = `<select data-ref="${r}" data-act="revealKind" ${dis} aria-label="Room to reveal">${REVEALS.map(([k, l]) => `<option value="${k}" ${e.reveal === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
     else if (t === 'trash') {
       const ids = [...new Set(['burgle', 'stumble', 'sidestep', 'scramble', ...draft.cards.map((c) => c.id)])];
       params = `<div class="ws-trash">from ${ZONES.map(([z, l]) => `<label class="ws-chk"><input type="checkbox" data-ref="${r}" data-act="zone" data-zone="${z}" ${e.trash.from.includes(z) ? 'checked' : ''} ${dis}> ${l}</label>`).join('')}
@@ -540,6 +545,7 @@
       case 'cond': e.when = el.value === 'otherCompanion' ? { otherCompanion: true } : el.value === 'inFlooded' ? { inFlooded: true } : el.value === 'inPlayOrDiscard' ? { inPlayOrDiscard: 'secret_tome' } : { has: el.value }; break;
       case 'condCard': e.when = { inPlayOrDiscard: el.value }; structural = false; break;
       case 'freeMax': if (el.value === '') return; e.freeAcquire.max = num(el.value, 0, 20); structural = false; break;
+      case 'revealKind': e.reveal = el.value; structural = false; break;
       case 'freeTag': if (el.value) e.freeAcquire.tag = el.value; else delete e.freeAcquire.tag; structural = false; break;
       case 'addOpt': e.choose.push({ label: 'Draw a card', effects: [{ draw: 1 }] }); break;
       case 'delOpt': e.choose.splice(h.j, 1); if (e.pick >= e.choose.length) { if (e.choose.length > 2) e.pick = e.choose.length - 1; else delete e.pick; } break;

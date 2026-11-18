@@ -909,3 +909,10 @@ html.dark .tut-k { background:rgba(255,255,255,.08); }
 html.dark .tut-bar { background:rgba(255,255,255,.1); }
 html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); border-color:var(--gold); }
 .tut-card-text { display:block; font-style:italic; border-left:3px solid var(--gold-2); padding-left:8px; }
+/* Flooded rooms: a tunnel between two flooded rooms is a swim (+1 Boot), drawn as a teal channel of
+   water with bubbles drifting along it, plus a 🌊 label. A hazard (footprints, monsters, lock) keeps
+   its own colour, drawn over the water. */
+.tunnel-bg.swim { stroke:#1d9db0; stroke-width:15; filter:drop-shadow(0 0 4px rgba(47,196,216,.55)); }
+.tunnel.swim:not(.footprints):not(.monsters):not(.locked) { stroke:#c8f6fa; stroke-width:3.5; stroke-dasharray:2 11; animation:swimFlow 1.8s linear infinite; }
+@keyframes swimFlow { to { stroke-dashoffset:-26; } }
+@media (prefers-reduced-motion:reduce) { .tunnel.swim { animation:none !important; } }

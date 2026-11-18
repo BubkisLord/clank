@@ -590,9 +590,10 @@ function renderBoard() {
       labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons: ['🛤'], w: 30 });
       continue;
     }
-    const cls = ['tunnel', t.locked ? 'locked' : '', t.boots ? 'footprints' : '', t.monsters ? 'monsters' : '', t.shortcut ? 'shortcut' : ''].join(' ');
-    const label = [t.locked ? '🔒' : '', t.boots ? '👣' : '', t.monsters ? '⚔'.repeat(t.monsters) : ''].join('');
-    const icons = [t.locked ? '🔒' : null, t.boots ? '👣' : null, ...Array(t.monsters || 0).fill('swords')].filter(Boolean);
+    const swim = !t.shortcut && a.flooded && c.flooded; // Flooded rooms: swimming costs 1 extra Boot
+    const cls = ['tunnel', t.locked ? 'locked' : '', t.boots ? 'footprints' : '', t.monsters ? 'monsters' : '', t.shortcut ? 'shortcut' : '', swim ? 'swim' : ''].join(' ');
+    const label = [t.locked ? '🔒' : '', t.boots ? '👣' : '', t.monsters ? '⚔'.repeat(t.monsters) : '', swim ? ' — underwater: swimming costs 1 extra Boot' : ''].join('');
+    const icons = [t.locked ? '🔒' : null, t.boots ? '👣' : null, ...Array(t.monsters || 0).fill('swords'), swim ? '🌊' : null].filter(Boolean);
     if (t.shortcut) {
       // routed along the side of the map so it never runs under other rooms
       const laneX = t.shortcut === 'left' ? 28 : G.width - 28;
@@ -603,7 +604,7 @@ function renderBoard() {
       continue;
     }
     const p1 = edgePoint(a, c), p2 = edgePoint(c, a);
-    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
+    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}${swim ? ' swim' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
     if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length });
   }
   for (const r of b.rooms) {
@@ -679,7 +680,7 @@ function renderHud(moves, tele) {
   }
   if (isMyTurn() && !state.pending) {
     const exhausted = t.enteredCrystalCave && !t.flags.ignoreCrystalCaves;
-    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.cart ? '🛤 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}` : exhausted ? '' : m.reason}</span></div>`).join('');
+    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.cart ? '🛤 ' : ''}${m.swim ? '🌊 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}${m.swim ? ' swim' : ''}` : exhausted ? '' : `${m.reason}${m.swim ? ' (swim)' : ''}`}</span></div>`).join('');
     const tp = tele.size ? `<div class="m">✨ ${tele.size} room${tele.size > 1 ? 's' : ''} by teleport</div>` : '';
     h += `<div class="hud tunnels"><div class="k">${exhausted ? 'Exhausted — no more boots' : 'Tunnels from here'}</div>${rows}${tp}</div>`;
   } else if (state.pending && state.pending.pid !== me) {

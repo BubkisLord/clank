@@ -426,15 +426,15 @@ test('a dragon attack hits double while you share the dragon\'s room', () => {
   assert.ok(g.lastAttack.hits.find((h) => h.pid === p.id).doubled);
 });
 
-test('when the dragon finds you it bites for 2 damage; start your turn in its room and you get +1 Boot to flee', () => {
+test('when the dragon finds you it bites for 1 damage; start your turn in its room and you get +1 Boot to flee', () => {
   const g = setup(2, { dragonPresence: true });
   const p = g.players[1];
   p.room = g.dragonToken.room;
   const supply = p.supply;
   g.dragonFinds([p], g.board.room(p.room));
-  assert.equal(p.damage, 2);
-  assert.equal(p.supply, supply - 3, '1 Clank! plus 2 damage cubes');
-  assert.ok(g.alerts.some((a) => a.pid === p.id && /bit you for 2 damage/.test(a.text) && /\+1 Boot to flee/.test(a.text)));
+  assert.equal(p.damage, 1);
+  assert.equal(p.supply, supply - 2, '1 Clank! plus 1 damage cube');
+  assert.ok(g.alerts.some((a) => a.pid === p.id && /bit you for 1 damage/.test(a.text) && /\+1 Boot to flee/.test(a.text)));
   g.finishTurn(); // p's turn starts in the dragon's room
   assert.equal(g.currentPlayer(), p);
   assert.equal(g.turn.boots, 1);

@@ -43,7 +43,7 @@ export function endScore(d, p, b) {
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 // Dragon Presence: when the dragon finds a thief it bites for this much damage; a thief who starts
 // their turn in the dragon's room gets this many extra boots to flee.
-export const DRAGON_BITE = 2;
+export const DRAGON_BITE = 1;
 export const FLEE_BOOTS = 1;
 
 export const AWARENESS = {

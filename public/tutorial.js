@@ -155,7 +155,7 @@
       { id: 'dp-hear', block: true, target: () => roomsWhere((r) => r.depths), tab: 'map', title: 'It hunts by sound',
         text: 'It cannot see you, but it <b>hears</b> you. Clank! you make anywhere in the Depths tells it where to go, and 👂 marks the room it is heading for. Up above the Depths it cannot hear you at all.<p>Quiet cards are your best friend down here.</p>' },
       { id: 'dp-bite', block: true, target: dragonRoom, tab: 'map', title: 'If it finds you',
-        text: `It <b>bites for 2 damage</b>, and while you share its room its attacks hit you for <b>double</b>. Start your turn there and you get ${ic(`+1 ${RES_ICON.boots} Boot`)} to flee.<p>Once it has your scent it follows you for a few rounds, even if you stay quiet. Getting back above the Depths shakes it off.</p>` },
+        text: `It <b>bites for 1 damage</b>, and while you share its room its attacks hit you for <b>double</b>. Start your turn there and you get ${ic(`+1 ${RES_ICON.boots} Boot`)} to flee.<p>Once it has your scent it follows you for a few rounds, even if you stay quiet. Getting back above the Depths shakes it off.</p>` },
     ], '<b>Smoke Bomb</b> and <b>Scale Cloak</b>: the dragon loses your scent.<p><b>Dragon Spotter</b>: see where it moves next.</p><p><b>Dragon Bell</b>: your rival makes the noise, not you.</p><p><b>Wyrm Cultist</b>: a monster, 3 Swords for Gold.</p>'),
     caveIns: lessonIntro('caveIns', [
       { id: 'ci-rule', block: true, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'The ceiling is unstable',

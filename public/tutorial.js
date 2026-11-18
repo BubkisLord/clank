@@ -102,7 +102,7 @@
     rubble_pick: 'Besides the Swords, it clears the rubble from every tunnel next to your room.',
     shoring_crew: 'It clears the rubble from every tunnel next to your room, so stand next to a ✕ when you play it.',
     support_beams: 'A device: used as soon as you buy it. It clears rubble next to your room, so buy it when you are standing by a ✕.',
-    explosives: 'A device: used as soon as you buy it. You pick a tunnel from your room to bring down, so buy it in the Depths, next to a tunnel you want closed behind you.',
+    explosives: 'A device: used as soon as you buy it, and it can only be bought in the Depths. You pick a tunnel from your room to bring down, so buy it next to a tunnel you want closed behind you.',
     enrage: 'A device: used as soon as you buy it. The dragon gets angrier and two Depths tunnels collapse. Buy it when you are ahead and your rival still has a long way home.',
     tremor: 'When it comes into the row, a tunnel collapses.',
     rock_grub: 'It has a dragon symbol: the dragon attacks when it comes into the row, and that brings a tunnel down.',
@@ -160,7 +160,7 @@
     caveIns: lessonIntro('caveIns', [
       { id: 'ci-rule', block: true, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'The ceiling is unstable',
         text: 'Every dragon attack brings down one tunnel in the Depths. Rubble ✕ blocks it for everyone. Two have fallen already. A tunnel only falls if every room can still reach the exit, so you can never be trapped completely, but your way home may get longer.' },
-    ], '<b>Rubble Pick</b>, <b>Shoring Crew</b> and <b>Support Beams</b> clear rubble next to you. <b>Explosives</b> bring down a tunnel of your choice from your room: handy to slow a rival following you. <b>Enrage</b> angers the dragon and collapses two tunnels at once.'),
+    ], '<b>Rubble Pick</b>, <b>Shoring Crew</b> and <b>Support Beams</b> clear rubble next to you. <b>Explosives</b> (only in the Depths) bring down a tunnel of your choice from your room: handy to slow a rival following you. <b>Enrage</b> angers the dragon and collapses two tunnels at once.'),
     flooding: lessonIntro('flooding', [
       { id: 'fl-rooms', block: true, target: () => roomsWhere((r) => r.flooded), tab: 'map', title: 'Under water',
         text: 'About a third of the Depths is underwater: the rooms with water in them. Swimming from one flooded room to another costs <b>1 extra Boot</b>.' },

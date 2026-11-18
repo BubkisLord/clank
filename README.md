@@ -112,7 +112,7 @@ Every game uses a freshly generated dungeon and turns end automatically.
   cards; a card in several packs adds up its copies). Built-in add-ons: *Sunken Treasures* (turns on
   Flooded rooms), *Promos*, and three small sets for the optional rules: *Dragon Presence* (lose the
   dragon's scent, see its next move), *Mine Carts* (quiet cart rides) and *Cave-ins* (clear rubble
-  to reopen collapsed tunnels, blast a tunnel of your choice with Explosives, or
+  to reopen collapsed tunnels, blast a tunnel of your choice with Explosives (bought and used only in the Depths), or
   Enrage the dragon to bring two down) and *Darkness* (Light shows the rooms around a room next to
   you; Reveal cards show where one unexplored Fountain, Market, artifact or the Monkey Shrine lies). Each pack's settings (edited in the Workshop) say which modifiers it
   switches on and whether it switches Dragon Presence on; the host can still change them, and

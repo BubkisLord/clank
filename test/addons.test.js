@@ -143,13 +143,12 @@ test('Cave-ins add-on: Explosives let you pick a tunnel from your room to bring 
     assert.equal(down.length, 1);
     assert.deepEqual(new Set(down[0].slice(0, 2)), new Set([here.id, opt.room]), 'the tunnel the player picked');
     assert.equal(p.gold, gold + 3);
-    // on the surface there is nothing to blast
+    // on the surface it cannot even be bought
     const q = g.currentPlayer();
     q.room = 'start';
     g.dungeonRow[1] = makeCard('explosives');
     g.turn.skill = 3;
-    g.act(q.id, { type: 'acquire', slot: 1 });
-    assert.equal(g.pending, null);
+    assert.throws(() => g.act(q.id, { type: 'acquire', slot: 1 }), /only be acquired in the Depths/);
     assert.equal(g.board.tunnels.filter(([, , o]) => o?.collapsed).length, 1);
     return;
   }

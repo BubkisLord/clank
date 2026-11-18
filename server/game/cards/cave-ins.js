@@ -9,8 +9,8 @@ export default [
     text: 'Arrive: a tunnel in the Depths caves in. Defeat: +3 Gold.', arrive: [{ caveIn: true }], defeat: [{ gold: 3 }] },
 
   // --- Devices ---
-  { id: 'explosives', name: 'Explosives', kind: 'device', set, qty: 2, cost: 3,
-    text: 'Use: +3 Gold. +2 Clank!. Pick a Depths tunnel from your room: it caves in.', use: [{ gold: 3, clank: 2 }, { blastTunnel: true }] },
+  { id: 'explosives', name: 'Explosives', kind: 'device', set, qty: 2, cost: 3, where: 'depths',
+    text: 'Use only in the Depths. Use: +3 Gold. +2 Clank!. Pick a Depths tunnel from your room: it caves in.', use: [{ gold: 3, clank: 2 }, { blastTunnel: true }] },
   { id: 'enrage', name: 'Enrage', kind: 'device', set, qty: 1, cost: 2,
     text: 'Use: +2 Clank!. Move the Dragon marker up 1. Two tunnels in the Depths cave in.', use: [{ clank: 2, rage: 1 }, { caveIn: true }, { caveIn: true }] },
   { id: 'support_beams', name: 'Support Beams', kind: 'device', set, qty: 1, cost: 2,

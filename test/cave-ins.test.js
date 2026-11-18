@@ -120,3 +120,14 @@ test('in Darkness a cave-in out of sight goes unmentioned: no log line, no banne
   }
   assert.ok(!sees.includes(b.id), 'B, outside, cannot see the Depths');
 });
+
+test('Explosives can only be acquired (and so used) in the Depths', () => {
+  const g = newGame(2);
+  const p = g.currentPlayer();
+  g.dungeonRow[0] = { uid: 'x1', id: 'explosives' };
+  g.turn.skill = 10;
+  assert.ok(!g.legalFor(p).acquirable.includes(0), 'not on the surface');
+  assert.throws(() => g.act(p.id, { type: 'acquire', slot: 0 }), /only be acquired in the Depths/);
+  p.room = g.board.rooms.find((r) => r.depths).id;
+  assert.ok(g.legalFor(p).acquirable.includes(0), 'fine in the Depths');
+});

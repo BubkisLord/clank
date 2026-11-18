@@ -120,14 +120,20 @@ test('surface rooms are always visible; out players and finished games see every
   assert.deepEqual(s2.board, lit.board.toJSON());
 });
 
-test('a collapsed tunnel stays visible in the dark; its other hazards do not', () => {
+test('rubble in the dark is unknown until seen, then remembered', () => {
   const g = setup();
   const [p] = g.players;
   const tn = g.board.tunnels.find(([a, b]) => g.board.room(a).depths && g.board.room(b).depths);
   if (!tn[2]) tn[2] = {};
   Object.assign(tn[2], { collapsed: true, boots: 2, cart: true });
-  const t = viewTunnel(g.stateFor(p.id), tn[0], tn[1]);
-  assert.deepEqual(t, { from: tn[0], to: tn[1], unknown: true, collapsed: true });
+  assert.deepEqual(viewTunnel(g.stateFor(p.id), tn[0], tn[1]), { from: tn[0], to: tn[1], unknown: true });
+  // walk up to it: the rubble is seen
+  const at = p.room;
+  p.room = tn[0];
+  assert.equal(viewTunnel(g.stateFor(p.id), tn[0], tn[1]).collapsed, true);
+  // and remembered once out of sight again
+  p.room = at;
+  assert.equal(viewTunnel(g.stateFor(p.id), tn[0], tn[1]).collapsed, true);
 });
 
 test('the dragon token is hidden unless its room is in sight', () => {

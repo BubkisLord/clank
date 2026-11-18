@@ -288,8 +288,9 @@ export class Game {
   }
 
   // ---------------- helpers ----------------
-  log(t) {
-    this.logs.push({ n: this.logSeq++, t });
+  // who: only these players see the line (Darkness hides what happens out of sight); omitted = everyone
+  log(t, who) {
+    this.logs.push({ n: this.logSeq++, t, ...(who ? { who } : {}) });
     if (this.logs.length > 300) this.logs.shift();
   }
 
@@ -451,8 +452,16 @@ export class Game {
     const c = collapseTunnel(this.board, rand);
     if (!c) return;
     const [a, b] = c;
-    if (attack) attack.collapsed = { from: a, to: b };
-    this.log(`The ceiling gives way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} collapses!`);
+    const who = this.witnesses(a, b);
+    if (attack) attack.collapsed = { from: a, to: b, ...(who ? { who } : {}) };
+    this.log(`The ceiling gives way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} collapses!`, who);
+  }
+
+  // Darkness: the ids of the players who can see any of these rooms right now (thieves who are out see
+  // everything). Null without Darkness: everyone sees everything.
+  witnesses(...ids) {
+    if (!this.options.modifiers?.darkness) return null;
+    return this.players.filter((p) => { const vis = this.visibleRooms(p); return !vis || ids.some((id) => vis.has(id)); }).map((p) => p.id);
   }
 
   // ---------------- Dragon Presence ----------------
@@ -611,7 +620,7 @@ export class Game {
     const other = (i) => { const [a, b] = this.board.tunnels[i]; return a === p.room ? b : a; };
     const fire = (i) => {
       const [a, b] = collapseTunnelAt(this.board, i);
-      this.log(`${p.name} blasts the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name}: it caves in!`);
+      this.log(`${p.name} blasts the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name}: it caves in!`, this.witnesses(a, b));
     };
     if (cands.length === 1) return fire(cands[0]);
     this.prompt(p, { title: 'Explosives: choose a tunnel from here to bring down', kind: 'blast',
@@ -1097,8 +1106,16 @@ export class Game {
       if (mem[r.id]) { rooms[r.id] = mem[r.id].rs; return { ...mem[r.id].room, remembered: true }; }
       return { id: r.id, x: r.x, y: r.y, depths: true, name: 'Unexplored', unknown: true };
     });
-    // hazards (and anything else) on a tunnel between unseen rooms stay hidden; a cave-in is loud, everyone knows
-    const tunnels = out.board.tunnels.map((t) => (known(t.from) || known(t.to) ? t : { from: t.from, to: t.to, unknown: true, ...(t.collapsed ? { collapsed: true } : {}) }));
+    // hazards (and anything else) on a tunnel between unseen rooms stay hidden. Rubble is seen like a room:
+    // a tunnel out of sight shows as collapsed or open as it was when last seen (open if never seen).
+    const tm = me ? ((this.tunnelMemory ||= {})[me.id] ||= {}) : {};
+    const tunnels = out.board.tunnels.map((t) => {
+      const k = `${t.from}|${t.to}`;
+      if (vis.has(t.from) || vis.has(t.to)) { tm[k] = !!t.collapsed; return t; }
+      const { collapsed, ...rest } = t;
+      const was = tm[k] ? { collapsed: true } : {};
+      return known(t.from) || known(t.to) ? { ...rest, ...was } : { from: t.from, to: t.to, unknown: true, ...was };
+    });
     let dragonToken = out.dragonToken;
     if (dragonToken) {
       const d = this.dragonToken, seen = vis.has(d.room);
@@ -1106,6 +1123,14 @@ export class Game {
       dragonToken = { ...dragonToken, room: seen ? d.room : null, hidden: !seen || undefined, target: d.target && vis.has(d.target) ? d.target : null };
     }
     return { ...out, board: { ...out.board, rooms: boardRooms, tunnels }, rooms, dragonToken };
+  }
+
+  // a dragon attack as one player is told it: a cave-in out of their sight goes unmentioned
+  attackFor(a, pid) {
+    if (!a.collapsed) return a;
+    const { who, ...c } = a.collapsed;
+    if (who && !who.includes(pid) && this.phase !== 'ended') { const { collapsed, ...rest } = a; return rest; }
+    return { ...a, collapsed: c };
   }
 
   // ---------------- public state ----------------
@@ -1130,7 +1155,8 @@ export class Game {
       scoreBreakdown: this.phase === 'playing' ? this.score(p, true).breakdown : undefined,
       allCards: this.phase === 'ended' ? [...p.deck, ...p.hand, ...p.discard, ...p.playArea].map(cardView) : undefined,
     }));
-    const base = { code: this.code, phase: this.phase, version: this.version, me: pid, players, logs: this.logs.slice(-80), options: this.options };
+    const logs = this.logs.filter((l) => !l.who || l.who.includes(pid) || this.phase === 'ended').slice(-80).map(({ who, ...l }) => l);
+    const base = { code: this.code, phase: this.phase, version: this.version, me: pid, players, logs, options: this.options };
     if (this.phase === 'lobby') return base;
     return this.darkView({
       ...base,
@@ -1149,8 +1175,8 @@ export class Game {
       pending: this.pending ? { pid: this.pending.pid, title: this.pending.title, options: this.pending.options, spectating: this.pending.pid !== pid } : null,
       legal: me ? this.legalFor(me) : null,
       results: this.results || null,
-      lastAttack: this.lastAttack || null,
-      attacks: this.attacks, attackSeq: this.attackSeq,
+      lastAttack: this.lastAttack ? this.attackFor(this.lastAttack, pid) : null,
+      attacks: this.attacks.map((a) => this.attackFor(a, pid)), attackSeq: this.attackSeq,
       alerts: this.alerts.filter((a) => a.pid === pid), alertSeq: this.alertSeq,
       dragonToken: this.dragonToken ? { room: this.dragonToken.room, target: this.dragonToken.target, scent: this.dragonToken.scent, awareness: this.dragonSense.label,
         // foreseen next room: only for the thief who played a card that reveals it, during their turn

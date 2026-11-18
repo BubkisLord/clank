@@ -97,3 +97,26 @@ test('bot games with cave-ins (some with Dragon Presence) finish with only legal
   }
   assert.ok(downs > 0, 'some tunnels should have collapsed');
 });
+
+test('in Darkness a cave-in out of sight goes unmentioned: no log line, no banner line, no rubble on the map', () => {
+  const g = new Game('CAVE');
+  g.addPlayer('A'); g.addPlayer('B');
+  g.setOption('caveIns', true); g.setOption('darkness', true);
+  g.start();
+  const [a, b] = g.players;
+  // A stands in the Depths (they may or may not see the tunnel that falls); B stays outside, seeing only the surface
+  a.room = g.board.tunnels[caveInCandidates(g.board)[0]][0];
+  g.caveIn(g.lastAttack = { seq: 99, n: 0, drawn: [], hits: [] });
+  const [cx, cy] = collapsed(g.board)[0];
+  const sees = g.witnesses(cx, cy);
+  const sa = g.stateFor(a.id), sb = g.stateFor(b.id);
+  const line = (s) => s.logs.some((l) => /ceiling gives way/.test(l.t));
+  const rubble = (s) => s.board.tunnels.some((t) => t.collapsed);
+  for (const [p, s] of [[a, sa], [b, sb]]) {
+    const saw = sees.includes(p.id);
+    assert.equal(line(s), saw, `${p.name}: log`);
+    assert.equal(!!s.lastAttack.collapsed, saw, `${p.name}: banner`);
+    assert.equal(rubble(s), saw, `${p.name}: map`);
+  }
+  assert.ok(!sees.includes(b.id), 'B, outside, cannot see the Depths');
+});

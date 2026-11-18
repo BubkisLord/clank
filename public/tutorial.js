@@ -144,8 +144,8 @@
       text: 'Get one of the outlined cards: click it to buy it with Skill (or fight it with Swords). A card goes to your discard pile, so it reaches your hand after your next reshuffle. A device is used at once.',
       start: (c) => { c.logN = lastLog(); },
       done: (c) => lessonDeeds(c.logN).length > 0 || !myTurn() || !canBuy() && !state.legal?.fightable?.length },
-    { id: `${id}-free`, block: true, title: 'Over to you', last: true,
-      text: 'Move into the dungeon and play on. When a new card turns up in your hand, a tip explains it. You can hide tips with <b>Hide tips</b>, or leave with ✕.' },
+    { id: `${id}-free`, block: true, title: 'That is the lesson', last: true, exit: true,
+      text: () => `That is everything new in <b>${LESSON[id].name}</b>. Go back to the menu, or keep playing to try it out: a tip explains each new card the first time it turns up in your hand, and you can still leave any time with ✕.` },
   ];
   const SCRIPTS = {
     basics: OPENING,
@@ -209,23 +209,25 @@
     { id: 'ended', event: (a, b) => b.phase === 'ended' && a.phase !== 'ended', target: '#results .modal-box', title: 'The heist is over',
       text: 'Points come from artifacts, treasure and secrets, gold, the cards in your deck and the Mastery token. Only thieves who got out (or were rescued above the Depths) score.<p>Thanks for playing! Try a modifier lesson next, from <b>Learn to play</b> in the main menu.</p>', final: true },
     // modifiers
-    { id: 'dpNear', live: () => state.dragonToken?.room && P()?.status === 'in' && here()?.depths && near(P().room, state.dragonToken.room), target: () => ['.dragon-token'], tab: 'map', title: 'The dragon is next door',
+    { id: 'dpNear', lesson: 'dragonPresence', live: () => state.dragonToken?.room && P()?.status === 'in' && here()?.depths && near(P().room, state.dragonToken.room), target: () => ['.dragon-token'], tab: 'map', title: 'The dragon is next door',
       text: 'Keep quiet: Clank! you make now tells it exactly where you are. Move away, or play cards that make no noise.' },
-    { id: 'dpFound', live: () => state.dragonToken?.room && state.dragonToken.room === P()?.room, target: () => ['.dragon-token'], tab: 'map', title: 'It found you',
+    { id: 'dpFound', lesson: 'dragonPresence', live: () => state.dragonToken?.room && state.dragonToken.room === P()?.room, target: () => ['.dragon-token'], tab: 'map', title: 'It found you',
       text: 'While you share its room its attacks hit you for double. Start your turn here and you get +1 Boot to flee: use it.' },
-    { id: 'collapse', event: (a, b) => b.collapsed > a.collapsed, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'A tunnel collapsed!',
+    { id: 'collapse', lesson: 'caveIns', event: (a, b) => b.collapsed > a.collapsed, target: () => ['.tunnel-collapsed'], tab: 'map', title: 'A tunnel collapsed!',
       text: 'Rubble ✕ now blocks that tunnel for everyone. Find another way round, or clear it with a Shoring Crew, Rubble Pick or Support Beams.' },
-    { id: 'noAir', live: () => free() && state.turn?.noAir, target: () => [`[data-room="${P().room}"]`], tab: 'map', title: 'Out of air!',
+    { id: 'noAir', lesson: 'flooding', live: () => free() && state.turn?.noAir, target: () => [`[data-room="${P().room}"]`], tab: 'map', title: 'Out of air!',
       text: 'You started your turn underwater. Reach a dry room this turn, or take 1 damage when it ends.' },
-    { id: 'cart', live: () => free() && okMoves().some((m) => m.cart), target: () => okMoves().filter((m) => m.cart).map((m) => `[data-room="${m.to}"]`), tab: 'map', title: 'All aboard',
+    { id: 'cart', lesson: 'mineCarts', live: () => free() && okMoves().some((m) => m.cart), target: () => okMoves().filter((m) => m.cart).map((m) => `[data-room="${m.to}"]`), tab: 'map', title: 'All aboard',
       text: 'You are at a mine cart. Riding to the glowing room costs 1 Boot but makes 2 Clank!.' },
-    { id: 'light', live: () => state.pending?.pid === me && /^Light/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Light',
+    { id: 'light', lesson: 'darkness', live: () => state.pending?.pid === me && /^Light/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Light',
       text: 'Pick a room next to you. You will see the rooms around it as if you stood there, and they stay on your map.' },
-    { id: 'blast', live: () => state.pending?.pid === me && /^Explosives/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Explosives',
+    { id: 'blast', lesson: 'caveIns', live: () => state.pending?.pid === me && /^Explosives/.test(state.pending.title || ''), target: '#prompt .modal-box', title: 'Explosives',
       text: 'Choose the tunnel to bring down. Only tunnels that cut nobody off from the exit can be blasted.' },
   ];
   const TIP = Object.fromEntries(TIPS.map((t) => [t.id, t]));
-  const tipFor = (id) => TIP[id] || (id?.startsWith('card:') ? cardTip(id.slice(5)) : null);
+  // How to Play gets the general tips; a modifier lesson only gets its own rule's tips and card tips
+  const tipHere = (t) => (t.lesson || 'basics') === T?.lesson;
+  const tipFor = (id) => (TIP[id] && tipHere(TIP[id]) ? TIP[id] : null) || (id?.startsWith('card:') ? cardTip(id.slice(5)) : null);
 
   // ---------- progress (survives a page reload) ----------
   let T = null; // { code, lesson, i, seen, queue, off, tip, ctx, prev, holding, key }
@@ -269,7 +271,7 @@
     if (ready && s.block && T.ctx.shown) return { step: s }; // don't interrupt an explanation being read
     // tips: queued events first, then anything happening now
     while (T.queue.length) { const id = T.queue.shift(); if (!T.seen.has(id) && tipFor(id)) { T.tip = id; save(); return { tip: tipFor(id) }; } }
-    const live = TIPS.find((t) => t.live && !T.seen.has(t.id) && t.live());
+    const live = TIPS.find((t) => t.live && tipHere(t) && !T.seen.has(t.id) && t.live());
     if (live) { T.tip = live.id; save(); return { tip: live }; }
     if (ready) { T.ctx.shown = true; return { step: s }; }
     return null;
@@ -287,7 +289,7 @@
       for (const d of lessonDeeds(T.logN ?? lastLog())) if (d.verb !== 'acquires' && fresh(d.id)) T.queue.push(`card:${d.id}`);
       T.logN = lastLog();
     }
-    if (T.prev) for (const t of TIPS) if (t.event && !T.seen.has(t.id) && !T.queue.includes(t.id) && t.event(T.prev, snap)) T.queue.push(t.id);
+    if (T.prev) for (const t of TIPS) if (t.event && tipHere(t) && !T.seen.has(t.id) && !T.queue.includes(t.id) && t.event(T.prev, snap)) T.queue.push(t.id);
     T.prev = snap;
     if (T.off) { hide(); $('tutResume').classList.remove('hidden'); return; }
     $('tutResume').classList.add('hidden');
@@ -310,7 +312,9 @@
       const foot = tip
         ? `<button class="tut-hide defer" title="Play on without tips">Hide tips</button><button class="primary tut-next">${tip.final ? 'Finish' : 'Got it'}</button>`
         : step.block
-          ? `<button class="tut-hide defer" title="Play on without tips">Hide tips</button><button class="primary tut-next">${step.last ? 'Start playing' : 'Next'}</button>`
+          ? step.exit
+            ? `<button class="tut-next defer" title="Stay in this game, with tips">Keep playing</button><button class="primary tut-exit">Back to menu</button>`
+            : `<button class="tut-hide defer" title="Play on without tips">Hide tips</button><button class="primary tut-next">${step.last ? 'Start playing' : 'Next'}</button>`
           : `<button class="tut-skip defer" title="Skip this step">Skip</button><span class="tut-do">👉 ${esc(val(step.hint) || 'Your move')}</span>`;
       panel.innerHTML = `<div class="tut-head"><span class="tut-lesson">🎓 ${esc(lesson)}</span><span class="tut-count">${tip ? 'Tip' : `${n} / ${list.length}`}</span><button class="tut-x" title="Leave the tutorial">✕</button></div>
         ${step ? `<div class="tut-bar"><i style="width:${Math.round((100 * n) / list.length)}%"></i></div>` : ''}
@@ -321,12 +325,13 @@
         else { if (step.last) markDone(); T.i++; T.ctx = {}; }
         save(); tick();
       });
+      panel.querySelector('.tut-exit')?.addEventListener('click', () => { markDone(); leaveGame(); });
       panel.querySelector('.tut-skip')?.addEventListener('click', () => { T.i++; T.ctx = {}; save(); tick(); });
       panel.querySelector('.tut-hide')?.addEventListener('click', () => { T.off = true; if (tip) { T.seen.add(tip.id); T.tip = null; } save(); tick(); });
       panel.querySelector('.tut-x').addEventListener('click', leave);
       panel.classList.remove('hidden', 'tut-in'); void panel.offsetWidth; panel.classList.add('tut-in');
       if (item.tab) showTab(item.tab);
-      if (block) panel.querySelector('.tut-next')?.focus({ preventScroll: true });
+      if (block) panel.querySelector('.tut-foot .primary')?.focus({ preventScroll: true });
     }
     T.target = item.target; T.block = block;
     hold(block);
@@ -385,7 +390,7 @@
   $('tutResume').onclick = () => { if (!T) return; T.off = false; save(); tick(); };
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || !T || $('tutPanel').classList.contains('hidden') || /INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName)) return;
-    $('tutPanel').querySelector('.tut-next')?.click();
+    $('tutPanel').querySelector('.tut-foot .primary')?.click();
   });
 
   // ---------- the lesson picker (main menu) ----------

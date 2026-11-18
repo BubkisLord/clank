@@ -486,21 +486,32 @@ $('board').addEventListener('wheel', (e) => {
   mapView.scale = scale;
   applyMapView();
 }, { passive: false });
-let mapDrag = null;
+// left-drag pans; a press that barely moves is still a normal click on a room
+let mapDrag = null, mapDragged = false;
+const PAN_SLOP = 4; // pixels before a press counts as a drag
 $('board').addEventListener('mousedown', (e) => {
-  if (e.button !== 2 || mapView.scale === 1) return;
-  e.preventDefault();
-  mapDrag = { cx: e.clientX, cy: e.clientY, x: mapView.x, y: mapView.y, perPx: 1 / ($('board').getScreenCTM()?.a || 1) };
-  $('board').classList.add('panning');
+  if (e.button !== 0 || mapView.scale === 1) return;
+  e.preventDefault(); // no text selection while dragging
+  mapDrag = { cx: e.clientX, cy: e.clientY, x: mapView.x, y: mapView.y, perPx: 1 / ($('board').getScreenCTM()?.a || 1), moving: false };
 });
 window.addEventListener('mousemove', (e) => {
   if (!mapDrag) return;
-  mapView.x = mapDrag.x - (e.clientX - mapDrag.cx) * mapDrag.perPx;
-  mapView.y = mapDrag.y - (e.clientY - mapDrag.cy) * mapDrag.perPx;
+  const dx = e.clientX - mapDrag.cx, dy = e.clientY - mapDrag.cy;
+  if (!mapDrag.moving && Math.hypot(dx, dy) < PAN_SLOP) return;
+  if (!mapDrag.moving) { mapDrag.moving = true; $('board').classList.add('panning'); }
+  mapView.x = mapDrag.x - dx * mapDrag.perPx;
+  mapView.y = mapDrag.y - dy * mapDrag.perPx;
   applyMapView();
 });
-window.addEventListener('mouseup', (e) => { if (mapDrag && e.button === 2) { mapDrag = null; $('board').classList.remove('panning'); } });
-$('board').addEventListener('contextmenu', (e) => e.preventDefault());
+window.addEventListener('mouseup', (e) => {
+  if (!mapDrag || e.button !== 0) return;
+  mapDragged = mapDrag.moving;
+  if (mapDragged) setTimeout(() => { mapDragged = false; }); // the click (if any) fires before this
+  mapDrag = null;
+  $('board').classList.remove('panning');
+});
+// swallow the click that ends a drag so panning never moves your thief
+$('board').addEventListener('click', (e) => { if (mapDragged) { e.stopPropagation(); e.preventDefault(); } mapDragged = false; }, true);
 
 function renderBoard() {
   const b = state.board;

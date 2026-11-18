@@ -174,9 +174,9 @@ function firstStep(prev, from, to) {
     return prev[cur] === from ? cur : null;
 }
 
-// What is lying around in a room for the taking?
+// What is lying around in a room for the taking? (as far as this thief knows: see Darkness in engine.js)
 function roomLoot(game, p, rid) {
-    const r = game.board.room(rid), rs = game.rooms[rid];
+    const r = game.board.room(rid), rs = game.knownRoomState(p, rid);
     if (!rs) return 0;
     let v = 0;
     if (rs.majorSecret) v += 3;
@@ -211,7 +211,7 @@ function dragonCost(game, p, rid, risk) {
 }
 
 // Where should this thief be heading?
-function chooseTarget(game, p) {
+export function chooseTarget(game, p) {
     if (p.status !== 'in') return null;
     const S = styleOf(p), lvl = levelOf(game, p);
     const capacity = 1 + p.items.backpack;
@@ -248,9 +248,13 @@ function chooseTarget(game, p) {
     }
 
     let best = null;
+    // Darkness: only artifacts this thief has seen, and not since carried off (taken artifacts are on show).
+    // Known simplifications: routes still use the true tunnel costs, even through unexplored rooms, and the
+    // bot still knows where the dragon token is (Dragon Presence) when a person in its place would not.
+    const vis = game.visibleRooms(p), held = new Set(game.players.flatMap((x) => x.artifacts));
     for (const r of game.board.rooms) {
-        const value = game.rooms[r.id]?.artifact;
-        if (!value || here.dist[r.id] === undefined || home[r.id] === undefined) continue;
+        const value = game.knownRoomState(p, r.id, vis)?.artifact;
+        if (!value || (vis && held.has(value)) || here.dist[r.id] === undefined || home[r.id] === undefined) continue;
         const turns = (here.dist[r.id] + home[r.id]) / 2.6;
         let score = value - turns * turnCost + jitter(game, p) * 3;
         if (lvl.rivals) {
@@ -262,8 +266,46 @@ function chooseTarget(game, p) {
         }
         if (!best || score > best.score) best = { room: r.id, score, why: `artifact ${value}` };
     }
+    const explore = vis && exploreTarget(game, p, vis, here.dist, home, turnCost);
+    if (explore && (!best || explore.score > best.score)) return explore;
     if (best) return best;
     return p.artifacts.length ? { room: 'start', why: 'escape' } : null;
+}
+
+// Darkness: the artifacts nobody has found yet are somewhere in the unexplored Depths. Which values are
+// still in the dungeon is public (removed ones are announced, taken ones are on show); where they are is not,
+// though the bigger ones lie deeper. Head for a promising unexplored room: standing there lights up the room
+// and its neighbours, so it is worth the chance that one of the hidden artifacts is among them, less the walk.
+//   worth: how much a chance at an artifact counts against a sure thing; spread: how loosely value follows depth
+//   late: how much less it explores as the game gets late (see lateness); held: the same once it carries an artifact
+// (Tuned by simulation so dark games run about as long, and are only a little deadlier, than lit ones.)
+export const EXPLORE = { worth: 1, spread: 0.35, late: 0.5, held: 0.6 };
+function exploreTarget(game, p, vis, here, home, turnCost) {
+    const known = new Set();
+    for (const r of game.board.rooms) { const v = game.knownRoomState(p, r.id, vis)?.artifact; if (v) known.add(v); }
+    const hidden = Object.values(game.rooms).map((rs) => rs.artifact).filter((v) => v && !known.has(v));
+    const depths = game.board.rooms.filter((r) => r.depths);
+    const dark = depths.filter((r) => !game.explored(p, r.id, vis));
+    const unexplored = dark.filter((r) => here[r.id] !== undefined && home[r.id] !== undefined);
+    if (!hidden.length || !unexplored.length) return null;
+    const top = Math.min(...depths.map((r) => r.y)), span = Math.max(...depths.map((r) => r.y)) - top || 1;
+    // how likely each hidden artifact is to lie in each unexplored room: 10s near the top of the Depths, 30s at the bottom
+    const fit = (v, r) => Math.exp(-((((r.y - top) / span - Math.min(1, Math.max(0, (v - 10) / 20))) / EXPLORE.spread) ** 2));
+    const odds = {};
+    for (const v of hidden) {
+        const total = dark.reduce((s, r) => s + fit(v, r), 0) || 1;
+        for (const r of dark) (odds[r.id] ||= {})[v] = fit(v, r) / total;
+    }
+    const top1 = Math.max(...hidden);
+    const worth = EXPLORE.worth * (1 - EXPLORE.late * lateness(game, p)) * (p.artifacts.length ? EXPLORE.held : 1);
+    let best = null;
+    for (const r of unexplored) {
+        const lit = [r.id, ...game.board.connectedRooms(r.id).filter((id) => odds[id] && id !== r.id)];
+        const expect = Math.min(top1, hidden.reduce((s, v) => s + v * Math.min(1, lit.reduce((q, id) => q + odds[id][v], 0)), 0));
+        const score = expect * worth - ((here[r.id] + home[r.id]) / 2.6) * turnCost + jitter(game, p) * 3;
+        if (!best || score > best.score) best = { room: r.id, score, why: 'explore' };
+    }
+    return best;
 }
 
 // A move is safe if it costs no health, or leaves the thief out of knock-out range.
@@ -382,7 +424,7 @@ export function nextAction(game, p) {
     // 3. loot in this room
     if (L.canTakeArtifact && (target?.room === p.room || (!p.artifacts.length && (p.damage >= 5 || lvl.careless || ((S.grab || paceOf(game).grab) && game.rooms[p.room].artifact >= Math.min(S.grab || 99, paceOf(game).grab || 99)))))) return { type: 'takeArtifact' };
     if (L.canBuy.length) {
-        const lockedArtifact = !p.items.masterKey && game.board.tunnels.some(([a, b, o = {}]) => o.locked && (game.rooms[a]?.artifact || game.rooms[b]?.artifact));
+        const lockedArtifact = !p.items.masterKey && game.board.tunnels.some(([a, b, o = {}]) => o.locked && (game.knownRoomState(p, a)?.artifact || game.knownRoomState(p, b)?.artifact));
         if (L.canBuy.includes('backpack') && S.backpack && !p.items.backpack && p.damage < 7) return { type: 'buy', item: 'backpack' };
         if (L.canBuy.includes('masterKey') && lockedArtifact && !p.artifacts.length && p.damage < 5 && !(S.backpack && !p.items.backpack)) return { type: 'buy', item: 'masterKey' };
         if (L.canBuy.includes('crown')) return { type: 'buy', item: 'crown' };

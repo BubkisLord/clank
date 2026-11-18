@@ -6,13 +6,13 @@
     ['Gain', [['skill', '+ Skill'], ['swords', '+ Swords'], ['boots', '+ Boots'], ['gold', '+ Gold'], ['heal', 'Heal'], ['draw', 'Draw cards'], ['clank', 'Clank! (negative removes)']]],
     ['Move', [['teleport', 'Teleport'], ['flag:ignoreMonsterTunnels', 'Ignore monsters in tunnels'], ['flag:ignoreCrystalCaves', 'No stopping in Crystal Caves'], ['flag:waterBreathing', 'Breathe underwater this turn']]],
     ['Dragon Presence', [['flag:foreseeDragon', "See the dragon's next move this turn"], ['clearScent', 'Cover your tracks (dragon loses your scent)']]],
-    ['Map modifiers', [['flag:quietCarts', 'Mine cart rides make no Clank! this turn'], ['clearRubble', 'Clear rubble from collapsed tunnels here'], ['caveIn', 'A Depths tunnel caves in'], ['light', 'Light: see around a room next to you'], ['reveal', 'Reveal an unexplored room']]],
+    ['Map modifiers', [['flag:quietCarts', 'Mine cart rides make no Clank! this turn'], ['clearRubble', 'Clear rubble from collapsed tunnels here'], ['caveIn', 'A Depths tunnel caves in'], ['blastTunnel', 'Pick a tunnel from your room to cave in'], ['light', 'Light: see around a room next to you'], ['reveal', 'Reveal an unexplored room']]],
     ['Others & dragon', [['othersClank', 'Each other player adds Clank!'], ['allClank', 'Every player adds Clank!'], ['dragonAttack', 'Dragon attack'], ['returnDragonCubes', 'Return set-aside dragon cubes (up to)'], ['rage', 'Move the Dragon marker (negative moves down)']]],
     ['Cards', [['trash', 'Trash a card'], ['discardThen', 'Discard a card, then…'], ['replaceRow', 'Replace a Dungeon Row card'], ['gemDiscount', 'Gems cost less this turn'], ['goldBonus', 'Extra gold each time you gain gold'], ['buyTomes', 'Pay gold for Secret Tomes'], ['takeAdjacentSecret', 'Take a secret from an adjacent room'], ['freeAcquire', 'Acquire a row card for free'], ['returnToHand', 'Return this card to your hand']]],
     ['Logic', [['choose', 'Choose…'], ['when', 'If…, then'], ['skillPerClank', '+1 Skill per Clank! this turn']]],
   ];
   const TYPE_LABEL = Object.fromEntries(TYPES.flatMap(([, l]) => l));
-  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'light', 'reveal'];
+  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'blastTunnel', 'light', 'reveal'];
   const CONDS = [['monkeyIdol', 'you have a Monkey Idol'], ['artifact', 'you have an Artifact'], ['crown', 'you have a Crown'], ['chalice', 'you have the Chalice'], ['otherCompanion', 'another Companion is in play'], ['inPlayOrDiscard', 'a card is in your play area or discard pile'], ['inFlooded', 'you are in a flooded room']];
   const condKey = (w) => (w.otherCompanion ? 'otherCompanion' : w.inFlooded ? 'inFlooded' : w.inPlayOrDiscard ? 'inPlayOrDiscard' : w.has);
   const REVEALS = [['artifact', 'a room with an artifact'], ['fountain', 'a Healing Fountain'], ['monkeyShrine', 'the Monkey Shrine'], ['market', 'a Market'], ['crystal', 'a Crystal Cave'], ['secret', 'a room with secrets']];
@@ -85,6 +85,7 @@
       case 'flag:quietCarts': return 'Mine cart rides make no Clank! this turn';
       case 'clearRubble': return 'Clear the rubble from collapsed tunnels next to your room';
       case 'caveIn': return 'A tunnel in the Depths caves in';
+      case 'blastTunnel': return 'Pick a Depths tunnel from your room: it caves in';
       case 'light': return 'Light: pick a room next to you and see the rooms around it';
       case 'reveal': return `Reveal ${REVEALS.find(([k]) => k === e.reveal)?.[1] || 'a room'}`;
       case 'buyTomes': return `Pay ${e.buyTomes.gold} Gold to gain ${e.buyTomes.count === 1 ? 'a Secret Tome' : `${e.buyTomes.count} Secret Tomes`}`;

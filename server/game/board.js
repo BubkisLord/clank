@@ -335,7 +335,10 @@ export function caveInCandidates(board) {
 export function collapseTunnel(board, rnd = rand) {
   const cands = caveInCandidates(board);
   if (!cands.length) return null;
-  const i = cands[Math.floor(rnd() * cands.length)];
+  return collapseTunnelAt(board, cands[Math.floor(rnd() * cands.length)]);
+}
+// Bring down tunnel i (the caller has checked it is a candidate). Returns [from, to].
+export function collapseTunnelAt(board, i) {
   const [a, b, o = {}] = board.tunnels[i];
   board.tunnels = board.tunnels.map((t, k) => (k === i ? [a, b, { ...o, collapsed: true }] : t));
   return [a, b];

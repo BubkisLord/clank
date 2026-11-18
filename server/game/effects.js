@@ -42,7 +42,8 @@ export function applyEffect(game, p, e, card) {
   if (e.clearRubble) game.clearRubble(p);
   if (e.reveal) game.reveal(p, e.reveal);
   if (e.light) game.light(p);
-  if (e.caveIn) game.caveIn(null); // a card brings the ceiling down, cave-ins modifier or not
+  if (e.caveIn) game.caveIn(null);
+  if (e.blastTunnel) game.blastTunnel(p); // a card brings the ceiling down, cave-ins modifier or not
   if (e.gemDiscount) { if (mine) t.gemDiscount += e.gemDiscount; }
   if (e.goldBonus) { if (mine) t.goldBonus += e.goldBonus; }
   if (e.returnDragonCubes) {

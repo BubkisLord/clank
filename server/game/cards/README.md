@@ -59,6 +59,7 @@ Effects are plain objects processed by `../effects.js`. Available keys:
 | `{ clearRubble: true }` | Cave-ins: reopen every collapsed tunnel next to your room |
 | `{ light: true }` | Darkness: pick a room next to you and see (remember) the rooms around it |
 | `{ reveal: 'artifact' \| 'fountain' \| 'monkeyShrine' \| 'market' \| 'crystal' \| 'secret' }` | Darkness: learn where one unexplored Depths room of that kind is, as it is now |
+| `{ blastTunnel: true }` | Pick a Depths tunnel from your room to cave in (only ones a cave-in could take) |
 | `{ caveIn: true }` | A random Depths tunnel collapses (never cutting anyone off), even without the Cave-ins modifier |
 | `{ returnToHand: true }` | put this card back into your hand (use in a `discard` slot) |
 | `{ fn: (game, player, card) => void }` | escape hatch for anything else |

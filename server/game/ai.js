@@ -91,6 +91,7 @@ function effectValue(list, ctx) {
         if (e.allClank) v -= 0.3;
         if (e.dragonAttack) v -= 1.5;
         if (e.caveIn) v -= 0.3; // a random tunnel: as likely to block your own way home
+        if (e.blastTunnel) v += 0.2;
         if (e.clearRubble) v += 0.2;
         if (e.light) v += 0.3;
         if (e.reveal) v += e.reveal === 'artifact' ? 0.6 : 0.3;
@@ -133,11 +134,20 @@ function lateness(game, p) {
 
 function cardValue(game, p, d, ctx = context(game, p)) {
     const points = (d.points || 0) * ctx.pointW;
-    if (d.kind === 'device') return effectValue(d.use, ctx) + (d.arrive ? 0.2 : 0);
+    if (d.kind === 'device') return effectValue(d.use, ctx) + (d.arrive ? 0.2 : 0) + rivalsBehind(game, p, d.use);
     if (d.kind === 'monster') return effectValue(d.defeat, ctx);
     // a card bought now gets played about once per pass through the deck for the rest of the game
     const plays = Math.max(0.3, 2.2 * (1 - ctx.late)) * (ctx.building ? 1.6 : 1);
     return (effectValue(d.play, ctx) * plays - 0.8) * ctx.cardW + points + effectValue(d.acquire, ctx); // -0.8: it dilutes the deck
+}
+
+// Enrage-style cards (anger the dragon, bring tunnels down): worth it once you hold an artifact and are out
+// of the Depths, while rivals are still down there to suffer the attacks and the rubble.
+function rivalsBehind(game, p, effects) {
+    const angers = (effects || []).some((e) => e.rage > 0) && (effects || []).some((e) => e.caveIn);
+    if (!angers || !p.artifacts.length || game.board.room(p.room)?.depths) return 0;
+    const behind = game.players.filter((o) => o !== p && o.status === 'in' && game.board.room(o.room)?.depths).length;
+    return behind ? 2 + behind : 0;
 }
 
 // ---------------- routing ----------------
@@ -385,6 +395,10 @@ function resolvePrompt(game, p, pending) {
         const vis = game.visibleRooms(p);
         const gain = (o) => [...game.board.connectedRooms(o.room)].filter((id) => game.board.room(id)?.depths && !game.explored(p, id, vis)).length;
         return { type: 'resolve', value: [...opts].sort((a, b) => gain(b) - gain(a))[0].value };
+    }
+    if (pending.kind === 'blast') { // Cave-ins: bring down the tunnel to the deepest room, to slow whoever follows
+        const depth = (rid) => game.board.room(rid)?.y ?? 0;
+        return { type: 'resolve', value: [...opts].sort((a, b) => depth(b.room) - depth(a.room))[0].value };
     }
     if (title.includes('trash')) {
         const order = (o) => (o.value == null ? 0 : o.card?.id === 'stumble' ? 3 : o.card?.id === 'burgle' ? 2 : -1);

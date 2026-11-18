@@ -1,7 +1,7 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, addMineCarts, CART_CLANK, publicRules } from './board.js';
+import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
 import { BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
@@ -585,6 +585,21 @@ export class Game {
     for (const [rid, lead] of Object.entries(d.leads)) if (lead.pid === p.id) { delete d.leads[rid]; cleared = true; }
     this.log(cleared ? `${p.name} covers their tracks: the dragon loses the trail` : `${p.name} covers their tracks`);
     this.dragonAim();
+  }
+
+  // Cave-ins card effect: the player picks a tunnel from their room to bring down. Only tunnels that could
+  // cave in anyway (plain Depths tunnels whose loss cuts nobody off) can be blasted.
+  blastTunnel(p) {
+    const cands = caveInCandidates(this.board).filter((i) => this.board.tunnels[i][0] === p.room || this.board.tunnels[i][1] === p.room);
+    if (!cands.length) return this.log(`${p.name} finds no tunnel here that can be brought down`);
+    const other = (i) => { const [a, b] = this.board.tunnels[i]; return a === p.room ? b : a; };
+    const fire = (i) => {
+      const [a, b] = collapseTunnelAt(this.board, i);
+      this.log(`${p.name} blasts the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name}: it caves in!`);
+    };
+    if (cands.length === 1) return fire(cands[0]);
+    this.prompt(p, { title: 'Explosives: choose a tunnel from here to bring down', kind: 'blast',
+      options: cands.map((i, k) => ({ label: `Tunnel to ${this.board.room(other(i)).name}`, value: k, room: other(i) })) }, (v) => fire(cands[v] ?? cands[0]));
   }
 
   // Cave-ins card effect: reopen every collapsed tunnel touching the player's room

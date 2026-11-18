@@ -226,8 +226,8 @@ const RES_ICON = {
   res.addEventListener('focusin', (e) => { const p = e.target.closest('.res'); if (p) show(p); });
   res.addEventListener('focusout', hide);
 }
-// Footprints tunnels (+1 Boot): the Boots boot, lightened to stand out on the dark map labels, with a gold plus
-const FOOT_ICON_INNER = `<g transform="translate(-1 1) scale(.9)">${RES_ICON.boots.replace(/^<svg[^>]*>|<\/svg>$/g, '').replace('#a8642e', '#d08c4e').replace('#6e3d1c', '#9a5d2e')}</g><circle cx="18.2" cy="6.2" r="5.4" fill="#e3a83a" stroke="#0d0a10" stroke-width="1.1"/><path d="M15.4 6.2h5.6M18.2 3.4v5.6" stroke="#1a1008" stroke-width="1.8" stroke-linecap="round"/>`;
+// Footprints tunnels (+1 Boot): the Boots pill's boot with a gold plus
+const FOOT_ICON_INNER = `<g transform="translate(-1 1) scale(.9)">${RES_ICON.boots.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g><circle cx="18.2" cy="6.2" r="5.4" fill="#e3a83a" stroke="#0d0a10" stroke-width="1.1"/><path d="M15.4 6.2h5.6M18.2 3.4v5.6" stroke="#1a1008" stroke-width="1.8" stroke-linecap="round"/>`;
 const FOOT_ICON = `<svg class="ic-inline" viewBox="0 0 24 24" aria-label="footprints (+1 Boot)">${FOOT_ICON_INNER}</svg>`;
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];

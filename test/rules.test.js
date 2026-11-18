@@ -314,7 +314,7 @@ test('a deck with water cards floods part of the Depths; the base deck does not'
   for (let i = 0; i < 3; i++) {
     const g = new Game('W'); g.addPlayer('A'); g.addPlayer('B');
     Object.assign(g.options, { autoEnd: false });
-    g.chooseDeck(BUILTIN_BY_ID['sunken-treasures']);
+    g.chooseAddons([BUILTIN_BY_ID['sunken-treasures']]);
     g.start();
     const wet = g.board.rooms.filter((r) => r.flooded);
     assert.ok(wet.length >= 5, `${wet.length} flooded rooms`);

@@ -192,6 +192,7 @@ function roomLoot(game, p, rid) {
 // the thief gets hurt (like card Clank!, scaled by the style's clankW), and far more when the dragon
 // is hunting the Depths by sound and the cart arrives down there.
 function cartCost(game, p, rid, risk = dragonRisk(game, p)) {
+    if (game.turn?.flags.quietCarts && game.currentPlayer() === p) return 0; // greased wheels: no rattle this turn
     const per = (0.35 + game.rage * 0.08 + p.damage * 0.05) * styleOf(p).clankW * (levelOf(game, p).tune?.clank || 1);
     const hunted = game.dragonToken && game.board.room(rid)?.depths ? 0.4 + 1.5 * risk : 0;
     return CART_CLANK * (per + hunted);

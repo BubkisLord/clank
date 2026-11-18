@@ -6,12 +6,13 @@
     ['Gain', [['skill', '+ Skill'], ['swords', '+ Swords'], ['boots', '+ Boots'], ['gold', '+ Gold'], ['heal', 'Heal'], ['draw', 'Draw cards'], ['clank', 'Clank! (negative removes)']]],
     ['Move', [['teleport', 'Teleport'], ['flag:ignoreMonsterTunnels', 'Ignore monsters in tunnels'], ['flag:ignoreCrystalCaves', 'No stopping in Crystal Caves'], ['flag:waterBreathing', 'Breathe underwater this turn']]],
     ['Dragon Presence', [['flag:foreseeDragon', "See the dragon's next move this turn"], ['clearScent', 'Cover your tracks (dragon loses your scent)']]],
+    ['Map modifiers', [['flag:quietCarts', 'Mine cart rides make no Clank! this turn'], ['clearRubble', 'Clear rubble from collapsed tunnels here']]],
     ['Others & dragon', [['othersClank', 'Each other player adds Clank!'], ['allClank', 'Every player adds Clank!'], ['dragonAttack', 'Dragon attack'], ['returnDragonCubes', 'Return set-aside dragon cubes (up to)'], ['rage', 'Move the Dragon marker (negative moves down)']]],
     ['Cards', [['trash', 'Trash a card'], ['discardThen', 'Discard a card, then…'], ['replaceRow', 'Replace a Dungeon Row card'], ['gemDiscount', 'Gems cost less this turn'], ['goldBonus', 'Extra gold each time you gain gold'], ['buyTomes', 'Pay gold for Secret Tomes'], ['takeAdjacentSecret', 'Take a secret from an adjacent room'], ['freeAcquire', 'Acquire a row card for free'], ['returnToHand', 'Return this card to your hand']]],
     ['Logic', [['choose', 'Choose…'], ['when', 'If…, then'], ['skillPerClank', '+1 Skill per Clank! this turn']]],
   ];
   const TYPE_LABEL = Object.fromEntries(TYPES.flatMap(([, l]) => l));
-  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent'];
+  const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble'];
   const CONDS = [['monkeyIdol', 'you have a Monkey Idol'], ['artifact', 'you have an Artifact'], ['crown', 'you have a Crown'], ['chalice', 'you have the Chalice'], ['otherCompanion', 'another Companion is in play'], ['inPlayOrDiscard', 'a card is in your play area or discard pile'], ['inFlooded', 'you are in a flooded room']];
   const condKey = (w) => (w.otherCompanion ? 'otherCompanion' : w.inFlooded ? 'inFlooded' : w.inPlayOrDiscard ? 'inPlayOrDiscard' : w.has);
   const ZONES = [['hand', 'hand'], ['playArea', 'play area'], ['discard', 'discard pile']];
@@ -19,7 +20,9 @@
   const SUBTYPES = [['companion', 'Companion'], ['equipment', 'Item'], ['action', 'Action'], ['gem', 'Gem']];
   const KIND_ORDER = { monster: 0, device: 1, companion: 2 };
   const FILTERS = [['all', 'All'], ['monster', 'Monsters'], ['device', 'Devices'], ['companion', 'Companions'], ['gem', 'Gems'], ['dragon', 'Dragon']];
-  const LIMIT = { minTotal: 20, maxTotal: 200 };
+  const LIMIT = { minTotal: 20, addonMinTotal: 1, maxTotal: 200 };
+  const minTotal = () => (draft?.type === 'addon' ? LIMIT.addonMinTotal : LIMIT.minTotal);
+  const packWord = () => (draft?.type === 'addon' ? 'add-on' : 'deck');
 
   const typeOf = (e) => { const k = ORDER.find((x) => x in e); return k === 'flag' ? `flag:${e.flag}` : k; };
   const fresh = (t) => {
@@ -77,6 +80,8 @@
       case 'flag:foreseeDragon': return "You can see where the dragon will move next this turn";
       case 'clearScent': return 'The dragon loses your scent and forgets the noise you made';
       case 'flag:waterBreathing': return 'You take no damage for being out of air this turn';
+      case 'flag:quietCarts': return 'Mine cart rides make no Clank! this turn';
+      case 'clearRubble': return 'Clear the rubble from collapsed tunnels next to your room';
       case 'buyTomes': return `Pay ${e.buyTomes.gold} Gold to gain ${e.buyTomes.count === 1 ? 'a Secret Tome' : `${e.buyTomes.count} Secret Tomes`}`;
       case 'trash': return `${e.trash.optional ? 'You may trash' : 'Trash'} ${e.trash.match ? `a ${cardName(e.trash.match)}` : 'a card'}`;
       case 'discardThen': return `Discard a card to: ${phrase(e.discardThen)}`;
@@ -129,7 +134,7 @@
 
   const readOnly = () => !!draft?.builtin;
   const dirty = () => !!draft && !draft.builtin && JSON.stringify(strip(draft)) !== savedJSON;
-  const strip = (d) => ({ name: d.name, settings: d.settings, cards: d.cards });
+  const strip = (d) => ({ name: d.name, type: d.type, settings: d.settings, cards: d.cards });
   const uidCard = () => 'card_' + Math.random().toString(36).slice(2, 8);
   const preview = (c) => ({ id: c.id, name: c.name || 'Unnamed', kind: c.kind, tags: c.tags || [], cost: c.cost ?? 0, swords: c.swords ?? 0, points: c.points || 0, dragon: !!c.dragon, danger: !!c.danger, text: c.text || '', reserve: false });
 
@@ -168,7 +173,7 @@
     if (!force && dirty() && !await askConfirm('You have unsaved changes. Switch decks and lose them?', { ok: 'Switch', danger: true })) { renderList(); return; }
     try {
       const d = await api('GET', `/${encodeURIComponent(id)}`);
-      draft = { id: d.id, name: d.name, builtin: !!d.builtin, settings: Object.fromEntries([...MODIFIERS.map(([id]) => id), 'dragonPresence'].map((k) => [k, !!d.settings?.[k]])), cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
+      draft = { id: d.id, name: d.name, type: d.type === 'addon' ? 'addon' : 'deck', builtin: !!d.builtin, settings: Object.fromEntries([...MODIFIERS.map(([id]) => id), 'dragonPresence'].map((k) => [k, !!d.settings?.[k]])), cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
       savedJSON = JSON.stringify(strip(draft));
       sel = null; closeSheet();
       localStorage.setItem('clank:deck', id);
@@ -184,7 +189,7 @@
       const saved = await api('PUT', `/${encodeURIComponent(draft.id)}`, strip(draft));
       savedJSON = JSON.stringify(strip(draft));
       draft.name = saved.name;
-      toast('Deck saved');
+      toast(draft.type === 'addon' ? 'Add-on saved' : 'Deck saved');
       await loadList(); renderBar();
     } catch (e) { toast(e.message); showNotice(e.message, true); }
   }
@@ -199,17 +204,17 @@
   async function cloneDeck() {
     if (!draft) return;
     if (dirty() && !await askConfirm('Clone the deck as it is now, including unsaved changes?', { ok: 'Clone' })) return;
-    create({ name: `${draft.name} (copy)`.slice(0, 40), settings: draft.settings, cards: draft.cards }, 'Cloned: you are now editing the copy');
+    create({ name: `${draft.name} (copy)`.slice(0, 40), type: draft.type, settings: draft.settings, cards: draft.cards }, 'Cloned: you are now editing the copy');
   }
   async function deleteDeck() {
     if (!draft || readOnly()) return;
-    if (!await askConfirm(`Delete the deck "${draft.name}"? This cannot be undone.`, { ok: 'Delete deck', danger: true })) return;
-    try { await api('DELETE', `/${encodeURIComponent(draft.id)}`); savedJSON = JSON.stringify(strip(draft)); toast('Deck deleted'); await loadList(); await selectDeck('base', { force: true }); }
+    if (!await askConfirm(`Delete the ${packWord()} "${draft.name}"? This cannot be undone.`, { ok: `Delete ${packWord()}`, danger: true })) return;
+    try { await api('DELETE', `/${encodeURIComponent(draft.id)}`); savedJSON = JSON.stringify(strip(draft)); toast(draft.type === 'addon' ? 'Add-on deleted' : 'Deck deleted'); await loadList(); await selectDeck('base', { force: true }); }
     catch (e) { toast(e.message); }
   }
   function exportDeck() {
     if (!draft) return;
-    const blob = new Blob([JSON.stringify({ name: draft.name, settings: draft.settings, cards: draft.cards }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ name: draft.name, type: draft.type, settings: draft.settings, cards: draft.cards }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${draft.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck'}.json`;
@@ -219,7 +224,7 @@
   async function importDeck(file) {
     try {
       const data = JSON.parse(await file.text());
-      await create({ name: data.name || file.name.replace(/\.json$/i, ''), settings: data.settings, cards: data.cards }, 'Deck imported');
+      await create({ name: data.name || file.name.replace(/\.json$/i, ''), type: data.type, settings: data.settings, cards: data.cards }, data.type === 'addon' ? 'Add-on imported' : 'Deck imported');
     } catch (e) { toast(e instanceof SyntaxError ? 'That file is not valid JSON' : e.message); }
   }
 
@@ -243,7 +248,7 @@
   async function removeCard() {
     if (readOnly() || sel == null) return;
     const c = draft.cards[sel];
-    if (!await askConfirm(`Remove "${c.name}" (${c.qty} ${c.qty === 1 ? 'copy' : 'copies'}) from this deck?`, { ok: 'Remove', danger: true })) return;
+    if (!await askConfirm(`Remove "${c.name}" (${c.qty} ${c.qty === 1 ? 'copy' : 'copies'}) from this ${packWord()}?`, { ok: 'Remove', danger: true })) return;
     draft.cards.splice(sel, 1);
     sel = null; closeSheet();
     renderAll();
@@ -271,10 +276,12 @@
 
   function renderList() {
     const cur = draft?.id;
-    $('wsDeckList').innerHTML = decks.map((d) => `<button class="ws-deck ${d.id === cur ? 'on' : ''}" data-deck="${esc(d.id)}">
+    const groups = [['Decks', decks.filter((d) => d.type !== 'addon')], ['Add-ons', decks.filter((d) => d.type === 'addon')]];
+    const item = (d) => `<button class="ws-deck ${d.id === cur ? 'on' : ''}" data-deck="${esc(d.id)}">
       <span class="nm">${esc(d.name)}${d.builtin ? ' <em>built-in</em>' : ''}${d.id === cur && dirty() ? ' <em class="dot">unsaved</em>' : ''}</span>
-      <span class="muted">${d.total} cards · ${d.kinds} kinds</span></button>`).join('');
-    $('wsDeckSel').innerHTML = decks.map((d) => `<option value="${esc(d.id)}" ${d.id === cur ? 'selected' : ''}>${esc(d.name)}${d.builtin ? ' (built-in)' : ''}</option>`).join('');
+      <span class="muted">${d.total} cards · ${d.kinds} kinds</span></button>`;
+    $('wsDeckList').innerHTML = groups.map(([label, list]) => `<h4 class="ws-group">${label}</h4>${list.length ? list.map(item).join('') : '<p class="muted ws-empty">None yet</p>'}`).join('');
+    $('wsDeckSel').innerHTML = groups.map(([label, list]) => `<optgroup label="${label}">${list.map((d) => `<option value="${esc(d.id)}" ${d.id === cur ? 'selected' : ''}>${esc(d.name)}${d.builtin ? ' (built-in)' : ''}</option>`).join('')}</optgroup>`).join('');
   }
 
   function renderBar() {
@@ -287,7 +294,8 @@
     $('wsSave').textContent = dirty() ? 'Save' : 'Saved';
     $('wsDelete').disabled = ro;
     renderList();
-    if (ro) showNotice('This is a built-in deck, so it is read-only. <button id="wsCloneInline" class="primary">Clone it</button> to make a version you can edit.');
+    n.placeholder = draft.type === 'addon' ? 'Add-on name' : 'Deck name';
+    if (ro) showNotice(`This is a built-in ${packWord()}, so it is read-only. <button id="wsCloneInline" class="primary">Clone it</button> to make a version you can edit.`);
     else hideNotice();
     const b = $('wsCloneInline'); if (b) b.onclick = cloneDeck;
   }
@@ -299,13 +307,13 @@
     const sum = (f) => draft.cards.filter(f).reduce((s, c) => s + c.qty, 0);
     const total = sum(() => true);
     const bits = [
-      `<b class="${total < LIMIT.minTotal || total > LIMIT.maxTotal ? 'bad' : ''}">${total} cards</b>`,
+      `<b class="${total < minTotal() || total > LIMIT.maxTotal ? 'bad' : ''}">${total} cards</b>`,
       `${sum((c) => c.kind === 'monster')} monsters`, `${sum((c) => c.kind === 'device')} devices`,
       `${sum((c) => c.kind === 'companion' && !(c.tags || []).includes('gem'))} companions`, `${sum((c) => (c.tags || []).includes('gem'))} gems`,
       `${sum((c) => c.dragon)} with dragon`,
     ];
     renderSettings();
-    $('wsStats').innerHTML = bits.join(' · ') + (total < LIMIT.minTotal ? ` <span class="bad">— needs at least ${LIMIT.minTotal}</span>` : total > LIMIT.maxTotal ? ` <span class="bad">— at most ${LIMIT.maxTotal}</span>` : '');
+    $('wsStats').innerHTML = bits.join(' · ') + (total < minTotal() ? ` <span class="bad">— needs at least ${minTotal()}</span>` : total > LIMIT.maxTotal ? ` <span class="bad">— at most ${LIMIT.maxTotal}</span>` : '');
   }
 
   // Deck settings: how the deck shapes the dungeon (saved with the deck)
@@ -313,11 +321,14 @@
   function renderSettings() {
     const s = draft.settings, dis = readOnly() ? 'disabled' : '';
     const dry = !s.flooding && usesWater(draft.cards);
-    $('wsSettings').innerHTML = `<span class="ws-settings-l" title="Switched on when the host picks this deck; the host can still change them">On by default</span>
+    const typeSeg = `<span class="ws-settings-l" title="A deck is a full dungeon deck: a game uses one. An add-on is a set of extra cards: a game can shuffle in any number of them on top of its deck.">Type</span>
+      <div class="seg ws-type">${[['deck', 'Deck'], ['addon', 'Add-on']].map(([v, l]) => `<button data-type="${v}" class="${draft.type === v ? 'on' : ''}" ${dis}>${l}</button>`).join('')}</div>`;
+    $('wsSettings').innerHTML = `${typeSeg}<span class="ws-settings-l" title="Switched on when the host picks this ${packWord()}; the host can still change them">On by default</span>
       ${MODIFIERS.map(([id, label, about]) => `<label class="ws-chk" title="${esc(about)}"><input type="checkbox" data-set="${id}" ${s[id] ? 'checked' : ''} ${dis}> ${label}</label>`).join('')}
       <label class="ws-chk" title="Dragon Presence starts switched on when the host picks this deck: a dragon token prowls the Depths, hunting by sound. The host can still turn it off."><input type="checkbox" data-set="dragonPresence" ${s.dragonPresence ? 'checked' : ''} ${dis}> Dragon Presence Default</label>
       ${dry ? '<span class="warn">Some cards here only work in flooded rooms: turn flooding on, or they will do little.</span>' : ''}`;
     $('wsSettings').querySelectorAll('[data-set]').forEach((el) => { el.onchange = () => { if (readOnly()) return; draft.settings[el.dataset.set] = el.checked; changed(); }; });
+    $('wsSettings').querySelectorAll('[data-type]').forEach((el) => { el.onclick = () => { if (readOnly() || draft.type === el.dataset.type) return; draft.type = el.dataset.type; renderAll(); }; });
   }
 
   function renderFilters() {
@@ -553,7 +564,13 @@
   // a new deck starts as a copy of the base game's cards
   $('wsNew').onclick = async () => {
     if (dirty() && !await askConfirm('You have unsaved changes. Start a new deck and lose them?', { ok: 'New deck', danger: true })) return;
-    try { const base = await api('GET', '/base'); create({ name: 'My deck', cards: base.cards }, 'New deck created from the base game\'s cards'); } catch (e) { toast(e.message); }
+    try { const base = await api('GET', '/base'); create({ name: 'My deck', type: 'deck', cards: base.cards }, 'New deck created from the base game\'s cards'); } catch (e) { toast(e.message); }
+  };
+  $('wsNewAddon').onclick = async () => {
+    if (dirty() && !await askConfirm('You have unsaved changes. Start a new add-on and lose them?', { ok: 'New add-on', danger: true })) return;
+    const c = { id: uidCard(), name: 'New card', kind: 'companion', tags: ['companion'], qty: 1, cost: 3, points: 0, text: '', play: [{ skill: 2 }] };
+    c.text = writeText(c);
+    create({ name: 'My add-on', type: 'addon', cards: [c] }, 'New add-on created: add cards to shuffle into any deck');
   };
   $('wsImport').onclick = () => $('wsFile').click();
   $('wsFile').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) importDeck(f); };

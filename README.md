@@ -78,9 +78,14 @@ Every game uses a freshly generated dungeon and turns end automatically.
   - *Darkness*: in the Depths you see your own room and the rooms next to it; rooms you have seen
     show what they held when you last saw them, the rest are blank. Bots only chase artifacts they
     have seen and explore for the rest (they still route by the true tunnel hazards).
-- **Deck**: which cards stock the dungeon. A deck's settings (edited in the Workshop) say which
-  modifiers start ticked and whether Dragon Presence starts on when the deck is picked; the host can
-  still change them.
+- **Deck and add-ons**: the host picks one deck (a full dungeon deck, such as the base game) and
+  ticks any number of add-ons, whose cards are shuffled in (the whole dungeon deck holds at most 200
+  cards; a card in several packs adds up its copies). Built-in add-ons: *Sunken Treasures* (turns on
+  Flooded rooms), *Promos*, and three small sets for the optional rules: *Dragon Presence* (lose the
+  dragon's scent, see its next move), *Mine Carts* (quiet cart rides) and *Cave-ins* (clear rubble
+  to reopen collapsed tunnels). Each pack's settings (edited in the Workshop) say which modifiers it
+  switches on and whether it switches Dragon Presence on; the host can still change them, and
+  unticking an add-on switches off only what nothing else asks for.
 
 Players may end a turn early (unplayed cards are discarded) and may postpone a card's choice
 dialog ("Decide later") to play other cards first; postponed choices lapse at end of turn.

@@ -596,7 +596,13 @@ textarea { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); 
 html.dark select, html.dark textarea { background:#18141d; border-color:var(--stone-line); }
 .deck-pick select { width:100%; }
 .deck-pick b { font-family:var(--display); font-size:17px; }
-#options .deck-pick { grid-column:2 / -1; }
+#options .deck-pick, #options .addon-pick { grid-column:2 / -1; }
+.addon-pick { display:flex; flex-wrap:wrap; gap:6px; }
+.addon-pick .addon { font-family:var(--caps); font-size:12px; letter-spacing:.5px; padding:5px 10px; border-radius:14px; border:1px solid var(--stone-line, #6b5a3e); background:transparent; color:inherit; opacity:.75; }
+.addon-pick button.addon { cursor:pointer; }
+.addon-pick button.addon::before { content:"＋ "; }
+.addon-pick .addon.on { opacity:1; background:rgba(227,168,58,.18); border-color:var(--gold); }
+.addon-pick button.addon.on::before { content:"✓ "; }
 
 #workshop { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--ink); color:var(--text); }
 .ws-top { display:flex; align-items:center; gap:14px; padding:10px 16px; background:linear-gradient(#2a1b14, #1c120c); border-bottom:2px solid #5a3f27; flex:none; }
@@ -821,3 +827,9 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
 #modifiers p { margin:2px 0 0; font-size:12.5px; }
 @media (max-width:1000px) { #modifiers { flex:0 1 680px; } }
 html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
+
+/* workshop: decks and add-ons listed in groups; the pack type switch */
+.ws-group { font-family:var(--caps); font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--parch-muted); margin:10px 0 4px; }
+.ws-group:first-child { margin-top:0; }
+.ws-empty { font-size:12px; margin:0 0 4px; }
+.ws-type button { padding:3px 10px; font-size:12px; }

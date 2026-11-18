@@ -55,6 +55,8 @@ Effects are plain objects processed by `../effects.js`. Available keys:
 | `{ freeAcquire: { max: 3, tag? } }` | take a non-monster Dungeon Row card costing up to max for free (optionally only one subtype) |
 | `{ clearScent: true }` | Dragon Presence: the dragon loses your scent and forgets noise you made |
 | `{ flag: 'foreseeDragon' }` | Dragon Presence: you see the dragon's next move this turn |
+| `{ flag: 'quietCarts' }` | Mine carts: rides make no Clank! this turn |
+| `{ clearRubble: true }` | Cave-ins: reopen every collapsed tunnel next to your room |
 | `{ returnToHand: true }` | put this card back into your hand (use in a `discard` slot) |
 | `{ fn: (game, player, card) => void }` | escape hatch for anything else |
 
@@ -63,14 +65,15 @@ Conditions for `when`: `{ has: 'crown' | 'artifact' | 'monkeyIdol' | 'chalice' }
 
 ## Expansions
 
-`sunken-treasures.js` and `promos.js` hold expansion cards. They are registered in `CARD_DEFS` but are
-not in the default dungeon deck; `decks.js` builds the read-only built-in decks that shuffle them in
-(Base + Sunken Treasures, Base + Promos, and both).
+`sunken-treasures.js` and `promos.js` hold expansion cards, and `dragon-presence.js`, `mine-carts.js` and
+`cave-ins.js` hold small original sets for the optional rules. They are registered in `CARD_DEFS` but are
+not in the base deck; `decks.js` turns each into a read-only built-in add-on that a game can shuffle in.
 
 ## Custom decks (Deck Workshop)
 
-The Deck Workshop (main menu) clones and edits dungeon decks in the browser. Decks are saved as
-JSON in `data/decks/` (or `$CLANK_DATA/decks`) and the host picks one in the waiting room.
+The Deck Workshop (main menu) clones and edits decks and add-ons in the browser. Both are saved as
+JSON in `data/decks/` (or `$CLANK_DATA/decks`) with `type: 'deck' | 'addon'` (missing means deck). The host
+picks one deck in the waiting room and ticks any add-ons. A deck needs at least 20 cards, an add-on 1.
 `decks.js` validates them: only the effect keys above are allowed (no `fn`), within fixed ranges.
 At game start, a card identical to a base card keeps the base id; anything else is registered
 under a content-hashed id (`x_…`), and its definition is sent to clients with the game state.

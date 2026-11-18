@@ -1,0 +1,123 @@
+// Add-ons: extra card packs shuffled into a deck, switching their modifiers on; and the add-on cards' effects.
+import './seed.js';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { Game } from '../server/game/engine.js';
+import { BASE_DECK, BUILTIN_BY_ID, cleanDeck, DeckError } from '../server/game/cards/decks.js';
+import { EXPANSIONS } from '../server/game/cards/index.js';
+import { caveInCandidates, collapseTunnel } from '../server/game/board.js';
+import { makeCard } from '../server/game/cards/index.js';
+
+process.env.CLANK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'clank-addons-'));
+const store = await import('../server/decks-store.js');
+
+const copy = (x) => JSON.parse(JSON.stringify(x));
+const ST = BUILTIN_BY_ID['sunken-treasures'], PROMOS = BUILTIN_BY_ID.promos, DP = BUILTIN_BY_ID['dragon-presence'];
+const MC = BUILTIN_BY_ID['mine-carts'], CI = BUILTIN_BY_ID['cave-ins'];
+const lobby = () => { const g = new Game('ADD'); g.addPlayer('A'); g.addPlayer('B'); return g; };
+const total = (counts) => Object.values(counts).reduce((s, n) => s + n, 0);
+
+test('add-ons shuffle their cards into the deck', () => {
+  const g = lobby();
+  g.chooseAddons([ST, PROMOS]);
+  assert.deepEqual(g.options.addons, ['sunken-treasures', 'promos']);
+  assert.deepEqual(g.options.addonNames, ['Sunken Treasures', 'Promos']);
+  g.start();
+  assert.equal(total(g.deckCounts), 141);
+  for (const c of [...EXPANSIONS.sunken, ...EXPANSIONS.promos]) assert.equal(g.deckCounts[c.id], c.qty, c.id);
+  assert.ok(g.logs.some((l) => /with Sunken Treasures, Promos shuffled in/.test(l.t)));
+});
+
+test('a card in both the deck and an add-on adds up its copies', () => {
+  const extra = { ...cleanDeck({ name: 'More goblins', type: 'addon', cards: [BASE_DECK.cards.find((c) => c.id === 'ladder')] }), id: 'more' };
+  const g = lobby();
+  g.chooseAddons([extra]);
+  g.start();
+  assert.equal(g.deckCounts.ladder, 4);
+  assert.equal(total(g.deckCounts), 102);
+});
+
+test('ticking an add-on switches on its settings; unticking switches off only what only it asked for', () => {
+  const g = lobby();
+  g.chooseAddons([DP]);
+  assert.equal(g.options.dragonPresence, true);
+  g.chooseAddons([DP, MC, CI]);
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: true, darkness: false });
+  g.setOption('darkness', true); // the host's own choice
+  g.setOption('caveIns', false);
+  g.chooseAddons([DP, CI]); // untick Mine Carts
+  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: true }, 'the host turned cave-ins off by hand: unticking another add-on leaves it');
+  g.chooseAddons([DP]);
+  assert.equal(g.options.modifiers.darkness, true);
+  // a deck asking for the same thing keeps it on when the add-on goes
+  const dragonDeck = { ...cleanDeck({ ...copy(BASE_DECK), settings: { dragonPresence: true } }), id: 'dd' };
+  g.chooseDeck(dragonDeck);
+  g.chooseAddons([]);
+  assert.equal(g.options.dragonPresence, true);
+  // picking a deck keeps the add-ons and their defaults
+  const h = lobby();
+  h.chooseAddons([ST]);
+  h.chooseDeck(BASE_DECK);
+  assert.deepEqual(h.options.addons, ['sunken-treasures']);
+  assert.equal(h.options.modifiers.flooding, true);
+});
+
+test('only add-ons can be added, and the whole dungeon deck stays under the cap', () => {
+  const g = lobby();
+  assert.throws(() => g.chooseAddons([BASE_DECK]), /deck, not an add-on/);
+  const big = { ...cleanDeck({ name: 'Big', type: 'addon', cards: copy(BASE_DECK.cards) }), id: 'big' };
+  g.chooseAddons([big]);
+  assert.throws(() => g.chooseAddons([big, ST]), /at most 200/);
+  assert.deepEqual(g.options.addons, ['big'], 'a refused choice changes nothing');
+});
+
+test('add-ons need only one card; decks still need twenty; the store keeps the type', () => {
+  const one = { name: 'Tiny', type: 'addon', cards: [copy(BASE_DECK.cards[0])] };
+  one.cards[0].qty = 1;
+  assert.equal(cleanDeck(one).type, 'addon');
+  assert.throws(() => cleanDeck({ ...one, type: 'deck' }), DeckError);
+  const saved = store.saveDeck(one);
+  assert.equal(store.getDeck(saved.id).type, 'addon');
+  assert.equal(store.listDecks().find((d) => d.id === saved.id).type, 'addon');
+  store.deleteDeck(saved.id);
+});
+
+test('Mine Carts add-on: with quiet carts a ride makes no Clank!', () => {
+  for (let tries = 0; tries < 20; tries++) {
+    const g = lobby();
+    g.chooseAddons([MC]);
+    g.start();
+    const track = g.board.tunnels.find(([, , o]) => o?.cart);
+    if (!track) continue;
+    const p = g.currentPlayer();
+    p.room = track[0]; p.hand = [makeCard('axle_grease')];
+    g.act(p.id, { type: 'play', uid: p.hand[0].uid });
+    g.turn.boots = 1;
+    const ride = g.legalFor(p).moves.find((m) => m.to === track[1] && m.cart);
+    assert.equal(ride.clank, 0);
+    const before = g.clankArea[p.id];
+    g.act(p.id, { type: 'move', to: track[1] });
+    assert.equal(p.room, track[1]);
+    assert.equal(g.clankArea[p.id], before);
+    return;
+  }
+  assert.fail('no board had a cart track');
+});
+
+test('Cave-ins add-on: clearing rubble reopens the collapsed tunnels next to your room', () => {
+  const g = lobby();
+  g.chooseAddons([CI]);
+  g.start();
+  const [a, b] = collapseTunnel(g.board);
+  const p = g.currentPlayer();
+  p.room = a;
+  assert.ok(!g.board.tunnelsFrom(a).some((t) => t.to === b));
+  p.hand = [makeCard('shoring_crew')];
+  g.act(p.id, { type: 'play', uid: p.hand[0].uid });
+  assert.ok(g.board.tunnelsFrom(a).some((t) => t.to === b) || g.board.tunnelsFrom(b).some((t) => t.to === a));
+  assert.ok(!g.board.tunnels.some(([x, y, o]) => o?.collapsed && (x === a || y === a)));
+  assert.ok(caveInCandidates(g.board).length > 0, 'the tunnel can collapse again later');
+});

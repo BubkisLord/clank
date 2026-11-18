@@ -4,7 +4,7 @@ import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildRes
 import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, addMineCarts, CART_CLANK, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
-import { BASE_DECK, DECK_SETTINGS, MODIFIERS, cleanSettings, registerDeck } from './cards/decks.js';
+import { BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
 
 const COLORS = ['red', 'blue', 'green', 'yellow'];
 const MAX_PLAYERS = 4;
@@ -64,8 +64,9 @@ export class Game {
     this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: strength } }
     this.version = 0;
     this.createdAt = Date.now();
-    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, modifiers: Object.fromEntries(MODIFIERS.map((k) => [k, false])), dragonPresence: false, dragonAwareness: 'stirring' };
+    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, addons: [], addonNames: [], modifiers: Object.fromEntries(MODIFIERS.map((k) => [k, false])), dragonPresence: false, dragonAwareness: 'stirring' };
     this.deck = BASE_DECK;
+    this.addons = []; // add-on packs shuffled into the deck
     this.customCards = [];
   }
 
@@ -93,11 +94,46 @@ export class Game {
     this.options.deckSettings = cleanSettings(this.deck.settings, this.deck.cards);
   }
 
-  // The host picks a deck in the lobby: as setDeck, and the deck's defaults apply (the host can change them after).
+  // Validated add-on packs whose cards are shuffled into the deck (any number, but the whole dungeon deck has a cap).
+  setAddons(addons) {
+    if (this.phase !== 'lobby') fail('Options can only be changed before the game starts');
+    const list = (addons || []).filter(Boolean);
+    if (list.some((a) => a.type !== 'addon')) fail('That is a deck, not an add-on');
+    const total = [this.deck, ...list].reduce((s, d) => s + d.cards.reduce((n, c) => n + c.qty, 0), 0);
+    if (total > DECK_LIMITS.maxTotal) fail(`Too many cards: the dungeon deck would have ${total} (at most ${DECK_LIMITS.maxTotal})`);
+    this.addons = list;
+    this.options.addons = list.map((a) => a.id);
+    this.options.addonNames = list.map((a) => a.name);
+  }
+
+  // Lobby defaults: a setting starts on when the deck or any chosen add-on asks for it.
+  packSettings(packs = [this.deck, ...this.addons]) {
+    return Object.fromEntries(Object.keys(DECK_SETTINGS).map((k) => [k, packs.some((d) => cleanSettings(d.settings, d.cards)[k])]));
+  }
+  applySetting(k, on) {
+    if (k === 'dragonPresence') this.options.dragonPresence = on;
+    else this.options.modifiers[k] = on;
+  }
+
+  // The host picks a deck in the lobby: as setDeck, and the defaults of the deck and add-ons apply (the host can change them after).
   chooseDeck(deck) {
     this.setDeck(deck);
-    this.options.dragonPresence = this.options.deckSettings.dragonPresence;
-    for (const k of MODIFIERS) this.options.modifiers[k] = this.options.deckSettings[k];
+    if (this.addons.length) this.setAddons(this.addons); // still fits under the cap? (throws if not)
+    for (const [k, on] of Object.entries(this.packSettings())) this.applySetting(k, on);
+  }
+
+  // The host ticks or unticks add-ons: a newly ticked add-on switches its settings on; unticking one switches
+  // off what only it asked for. Settings the host changed by hand are otherwise left alone.
+  chooseAddons(addons) {
+    const before = this.addons;
+    this.setAddons(addons);
+    const now = this.packSettings();
+    const added = this.packSettings(this.addons.filter((a) => !before.some((b) => b.id === a.id)));
+    const removed = this.packSettings(before.filter((b) => !this.addons.some((a) => a.id === b.id)));
+    for (const k of Object.keys(DECK_SETTINGS)) {
+      if (added[k]) this.applySetting(k, true);
+      else if (removed[k] && !now[k]) this.applySetting(k, false);
+    }
   }
 
   // ---------------- lobby ----------------
@@ -140,8 +176,10 @@ export class Game {
     this.board = generateBoard();
     this.log('A new dungeon has been carved out for this heist.');
 
-    const { list, custom } = registerDeck(this.deck);
-    this.customCards = custom;
+    // the deck and every add-on, shuffled together (a card in more than one pack adds up its copies)
+    const packs = [this.deck, ...this.addons].map(registerDeck);
+    const list = packs.flatMap((x) => x.list);
+    this.customCards = [...new Set(packs.flatMap((x) => x.custom))];
     if (this.options.dragonPresence) {
       const nest = this.board.rooms.find((r) => r.artifact === 30) || this.board.rooms.filter((r) => r.depths).at(-1);
       this.dragonToken = { room: nest.id, prev: null, target: null, targetBy: null, why: null, next: null, leads: {}, scent: null, ignore: {} };
@@ -158,7 +196,7 @@ export class Game {
     this.dungeonDeck = buildDungeonDeck(list);
     this.deckCounts = {}; // how many of each card the dungeon deck started with (public: it is the deck list)
     for (const x of list) this.deckCounts[x.id] = (this.deckCounts[x.id] || 0) + x.qty;
-    if (this.deck !== BASE_DECK) this.log(`The dungeon is stocked from the "${this.deck.name}" deck.`);
+    if (this.deck !== BASE_DECK || this.addons.length) this.log(`The dungeon is stocked from the "${this.deck.name}" deck${this.addons.length ? ` with ${this.addons.map((a) => a.name).join(', ')} shuffled in` : ''}.`);
     this.dungeonRow = [null, null, null, null, null, null];
     this.dungeonDiscard = [];
     this.reserve = buildReserve();
@@ -539,6 +577,18 @@ export class Game {
     this.dragonAim();
   }
 
+  // Cave-ins card effect: reopen every collapsed tunnel touching the player's room
+  clearRubble(p) {
+    let n = 0;
+    this.board.tunnels = this.board.tunnels.map(([a, b, o = {}]) => {
+      if (!o.collapsed || (a !== p.room && b !== p.room)) return [a, b, o];
+      n++;
+      const { collapsed, ...rest } = o;
+      return [a, b, rest];
+    });
+    this.log(n ? `${p.name} clears the rubble: ${plural(n, 'collapsed tunnel')} ${n === 1 ? 'is' : 'are'} open again` : `${p.name} finds no rubble to clear here`);
+  }
+
   alert(p, title, text, kind = 'popup') {
     this.alerts.push({ seq: ++this.alertSeq, pid: p.id, title, text, kind });
     if (this.alerts.length > 12) this.alerts.shift();
@@ -730,7 +780,7 @@ export class Game {
       else if (t.boots < cost) reason = `Need ${cost} boots`;
       else if (tn.locked && !p.items.masterKey) reason = 'Locked (Master Key needed)';
       else if (dmg > 0 && (p.supply < dmg || p.damage + dmg >= HEALTH_MAX)) reason = 'Too dangerous';
-      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.cart ? { cart: true, clank: CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
+      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.cart ? { cart: true, clank: t.flags.quietCarts ? 0 : CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
     }
     const teleports = t.teleports > 0 && inDungeon ? this.board.connectedRooms(p.room).filter((r) => r !== 'start' || p.artifacts.length > 0) : [];
     const rs = this.rooms[p.room];
@@ -851,7 +901,7 @@ export class Game {
         if (dmg > 0) { p.supply -= dmg; this.dealDamage(p, dmg, 'monster tunnel'); }
         if (m.cart) { // the rattle is heard where the cart arrives (Dragon Presence listens in the Depths)
           this.enterRoom(p, a.to, 'rides a mine cart to');
-          this.addClank(p, CART_CLANK);
+          if (!t.flags.quietCarts) this.addClank(p, CART_CLANK);
           break;
         }
         this.enterRoom(p, a.to);

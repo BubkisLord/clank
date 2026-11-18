@@ -29,14 +29,14 @@ wrap('dungeonExhausted', function (s) { if (this.phase === 'playing') s.end = 'd
 wrap('countdownStep', function (s) { if (this.countdown.pos + 1 >= 4) s.end = s.end || 'countdown'; });
 wrap('gainCard', function (s, p, card) { const d = def(card); if (d.kind !== 'device') (s.bought[p.id] ||= []).push(d.id); });
 
-function play({ n, level, pace, deck, presence, mods = [] }, seed) {
+function play({ n, level, pace, addons = [], presence, mods = [] }, seed) {
   seedRandom(seed);
   const g = new Game('SIM');
   g.setOption('botPace', pace);
   for (let i = 0; i < n; i++) g.addPlayer(`Bot${i}`, { bot: true });
   g.setOption('botLevel', level);
   if (presence) g.setOption('dragonPresence', true);
-  if (deck !== 'base') g.chooseDeck(BUILTIN_BY_ID[deck]); // applies the deck's default modifiers (flooding)
+  if (addons.length) g.chooseAddons(addons.map((id) => BUILTIN_BY_ID[id])); // switches on what each add-on asks for
   for (const m of mods) g.setOption(m, true);
   g._sim = { dmg: {}, attacks: 0, out: {}, bought: {}, end: null };
   g.start();
@@ -51,7 +51,7 @@ function play({ n, level, pace, deck, presence, mods = [] }, seed) {
   const s = g._sim;
   const res = Object.fromEntries((g.results || []).map((r, i) => [r.pid, { ...r, rank: i }]));
   return {
-    seed, n, level, pace, deck, presence, mods, error, stalled: g.phase === 'playing',
+    seed, n, level, pace, addons, presence, mods, error, stalled: g.phase === 'playing',
     turns: g.turnNumber, rounds: g.turnNumber / n, attacks: s.attacks, dmg: s.dmg, end: s.end || 'all out',
     nobodyEscaped: !!g.results && g.results[0]?.total == null,
     players: g.players.map((p) => ({
@@ -65,11 +65,11 @@ function play({ n, level, pace, deck, presence, mods = [] }, seed) {
 
 // ---- configs ----
 const configs = [];
-for (const n of [2, 3, 4]) for (const level of ['easy', 'medium', 'hard']) configs.push({ n, level, pace: 'mixed', deck: 'base', presence: false });
-for (const pace of ['reckless', 'patient']) configs.push({ n: 3, level: 'medium', pace, deck: 'base', presence: false });
-for (const deck of ['sunken-treasures', 'promos', 'everything']) configs.push({ n: 3, level: 'medium', pace: 'mixed', deck, presence: false });
-configs.push({ n: 3, level: 'medium', pace: 'mixed', deck: 'base', presence: true });
-for (const m of ['caveIns', 'flooding', 'mineCarts', 'darkness']) configs.push({ n: 3, level: 'medium', pace: 'mixed', deck: 'base', presence: false, mods: [m] });
+for (const n of [2, 3, 4]) for (const level of ['easy', 'medium', 'hard']) configs.push({ n, level, pace: 'mixed', presence: false });
+for (const pace of ['reckless', 'patient']) configs.push({ n: 3, level: 'medium', pace, presence: false });
+for (const addons of [['sunken-treasures'], ['promos'], ['sunken-treasures', 'promos'], ['dragon-presence'], ['mine-carts'], ['cave-ins'], ['sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins']]) configs.push({ n: 3, level: 'medium', pace: 'mixed', addons, presence: false });
+configs.push({ n: 3, level: 'medium', pace: 'mixed', presence: true });
+for (const m of ['caveIns', 'flooding', 'mineCarts', 'darkness']) configs.push({ n: 3, level: 'medium', pace: 'mixed', presence: false, mods: [m] });
 
 const games = [];
 let k = 0;
@@ -90,7 +90,7 @@ const bad = games.filter((g) => g.error || g.stalled);
 console.log(`errors/stalls: ${bad.length}${bad.length ? ' — seeds ' + bad.slice(0, 10).map((g) => `${g.seed} (${g.error || 'stalled'})`).join(', ') : ''}\n`);
 const ok = games.filter((g) => !g.error && !g.stalled);
 
-const cfgName = (g) => `${g.n}p ${g.level} ${g.pace} ${g.deck}${g.presence ? ' +presence' : ''}${(g.mods || []).map((m) => ' +' + m).join('')}`;
+const cfgName = (g) => `${g.n}p ${g.level} ${g.pace} base${g.addons.map((a) => ' +' + a).join('')}${g.presence ? ' +presence' : ''}${(g.mods || []).map((m) => ' +' + m).join('')}`;
 console.log('== Per configuration ==');
 table(['config', 'rounds', 'escaped', 'KO rescued', 'lost', 'nobody wins', 'win score', 'attacks', 'dmg dragon/other/air', 'deck out'],
   Object.entries(by(ok, cfgName)).map(([name, gs]) => {
@@ -102,20 +102,21 @@ table(['config', 'rounds', 'escaped', 'KO rescued', 'lost', 'nobody wins', 'win 
       pct(gs.filter((g) => g.end === 'deck ran out').length, gs.length)];
   }));
 
-const mixedBase = ok.filter((g) => g.pace === 'mixed' && g.deck === 'base' && !g.presence && !g.mods.length);
+const plain = (g) => !g.addons.length && !g.mods.length;
+const mixedBase = ok.filter((g) => g.pace === 'mixed' && plain(g) && !g.presence);
 console.log('== Seat (turn order) win rate, base mixed games ==');
 table(['players', ...[0, 1, 2, 3].map((s) => `seat ${s + 1}`), 'fair share'],
   Object.entries(by(mixedBase, (g) => g.n)).map(([n, gs]) => [n, ...[0, 1, 2, 3].map((s) => (s < n ? pct(gs.filter((g) => g.players.find((p) => p.seat === s)?.won).length, gs.length) : '')), pct(1, Number(n))]));
 
 console.log('== Bot style, all base-deck games ==');
-const baseP = ok.filter((g) => g.deck === 'base' && !g.mods.length).flatMap((g) => g.players.map((p) => ({ ...p, n: g.n })));
+const baseP = ok.filter(plain).flatMap((g) => g.players.map((p) => ({ ...p, n: g.n })));
 table(['style', 'seats', 'win %', 'escape %', 'lost %', 'avg score (survivors)', 'avg artifact', 'cards bought'],
   Object.entries(by(baseP, (p) => p.style)).map(([st, ps]) => [st, ps.length, pct(ps.filter((p) => p.won).length, ps.length), pct(ps.filter((p) => p.status === 'escaped').length, ps.length),
     pct(ps.filter((p) => p.status === 'ko' && !p.rescued).length, ps.length), Math.round(avg(ps.filter((p) => p.total != null).map((p) => p.total))),
     f1(avg(ps.filter((p) => p.artifacts.length).map((p) => Math.max(...p.artifacts)))), f1(avg(ps.map((p) => p.bought.length)))]));
 
 console.log('== Where winning points come from (winners, base deck) ==');
-const winners = ok.filter((g) => g.deck === 'base' && !g.mods.length).flatMap((g) => g.players.filter((p) => p.won));
+const winners = ok.filter(plain).flatMap((g) => g.players.filter((p) => p.won));
 const keys = ['artifacts', 'mastery', 'cards', 'bonus', 'secrets', 'gold', 'items', 'monkeyIdols'];
 table(['source', ...keys], [['avg pts', ...keys.map((k) => f1(avg(winners.map((p) => p.breakdown[k] || 0))))], ['share', ...keys.map((k) => pct(avg(winners.map((p) => p.breakdown[k] || 0)), avg(winners.map((p) => p.total))))]]);
 

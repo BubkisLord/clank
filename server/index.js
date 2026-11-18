@@ -168,6 +168,13 @@ wss.on('connection', (ws) => {
           const deck = getDeck(game.options.deck);
           if (!deck) game.log(`The "${game.options.deckName}" deck is gone; using the base game's cards.`);
           game.setDeck(deck);
+          const addons = game.options.addons.map((id, i) => {
+            const a = getDeck(id);
+            if (a?.type === 'addon') return a;
+            game.log(`The "${game.options.addonNames[i]}" add-on is gone; playing without it.`);
+            return null;
+          });
+          try { game.setAddons(addons); } catch (e) { game.setAddons([]); game.log(`${e.message}: playing without add-ons.`); }
           game.start();
           broadcast(entry);
           break;
@@ -179,7 +186,15 @@ wss.on('connection', (ws) => {
           if (msg.key === 'deck') {
             const deck = getDeck(String(msg.value || ''));
             if (!deck) throw new GameError('No such deck');
+            if (deck.type === 'addon') throw new GameError('That is an add-on: tick it under Add-ons');
             entry.game.chooseDeck(deck);
+          } else if (msg.key === 'addons') {
+            const ids = Array.isArray(msg.value) ? [...new Set(msg.value.map(String))].slice(0, 20) : [];
+            entry.game.chooseAddons(ids.map((id) => {
+              const a = getDeck(id);
+              if (a?.type !== 'addon') throw new GameError('No such add-on');
+              return a;
+            }));
           } else entry.game.setOption(msg.key, msg.value);
           broadcast(entry);
           break;

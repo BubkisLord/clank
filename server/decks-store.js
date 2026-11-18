@@ -1,4 +1,4 @@
-// Saved decks: one JSON file per deck in data/decks (or $CLANK_DATA/decks). Built-in decks (base game, expansions) are read-only.
+// Saved packs (decks and add-ons): one JSON file each in data/decks (or $CLANK_DATA/decks). Built-in packs (base game, add-ons) are read-only.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -10,7 +10,7 @@ const DIR = path.join(ROOT, 'decks');
 const ID_RE = /^[a-z0-9-]{1,48}$/;
 
 const file = (id) => path.join(DIR, `${id}.json`);
-const summary = (d) => ({ id: d.id, name: d.name, builtin: !!d.builtin, settings: d.settings, kinds: d.cards.length, total: d.cards.reduce((s, c) => s + c.qty, 0), updatedAt: d.updatedAt || null });
+const summary = (d) => ({ id: d.id, name: d.name, type: d.type || 'deck', builtin: !!d.builtin, settings: d.settings, kinds: d.cards.length, total: d.cards.reduce((s, c) => s + c.qty, 0), updatedAt: d.updatedAt || null });
 
 function readDeck(id) {
   try {
@@ -45,7 +45,7 @@ export function saveDeck(raw, id = null) {
     const slug = deck.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 36) || 'deck';
     do id = `${slug}-${crypto.randomBytes(3).toString('hex')}`; while (fs.existsSync(file(id)));
   }
-  const saved = { id, name: deck.name, updatedAt: new Date().toISOString(), settings: deck.settings, cards: deck.cards };
+  const saved = { id, name: deck.name, type: deck.type, updatedAt: new Date().toISOString(), settings: deck.settings, cards: deck.cards };
   fs.mkdirSync(DIR, { recursive: true });
   const tmp = `${file(id)}.${process.pid}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(saved, null, 2));

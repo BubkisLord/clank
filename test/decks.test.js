@@ -116,19 +116,22 @@ test('a game plays to the end with a custom deck, and clients get the custom car
   }
 });
 
-test('built-in expansion decks hold the right cards, keep their ids and play to the end', () => {
+test('built-in add-ons hold the right cards, keep their ids and play to the end with the base deck', () => {
   const totals = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d.cards.reduce((s, c) => s + c.qty, 0)]));
-  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 135, promos: 106, everything: 141 });
+  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 8 });
+  assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'addon', 'addon', 'addon', 'addon', 'addon']);
   for (const deck of BUILTIN_DECKS) {
     assert.deepEqual(registerDeck(deck).custom, [], `${deck.id}: every card is a known card`);
     assert.deepEqual(registerDeck(cleanDeck(copy(deck))).custom, [], `${deck.id}: survives a clone`);
   }
-  for (const deck of BUILTIN_DECKS.slice(1)) for (let run = 0; run < 4; run++) {
+  const addons = BUILTIN_DECKS.slice(1);
+  for (const set of [...addons.map((a) => [a]), addons]) for (let run = 0; run < 3; run++) {
     const g = new Game('EXP');
     g.addPlayer('A', { bot: true }); g.addPlayer('B', { bot: true });
     g.players.forEach((p) => { p.bot ||= { style: 'balanced' }; });
-    g.setDeck(deck);
+    g.chooseAddons(set); // with the modifiers each add-on switches on
     g.start();
+    const deck = { id: set.map((a) => a.id).join('+') };
     let steps = 0;
     while (g.phase === 'playing' && steps++ < 20000) {
       const actor = g.pending ? g.playerById(g.pending.pid) : g.currentPlayer();
@@ -156,9 +159,10 @@ test('the deck store saves, lists, loads and deletes decks; the base deck is rea
   assert.throws(() => store.saveDeck(edited, 'base'), /read-only/);
   assert.throws(() => store.deleteDeck('base'), DeckError);
   assert.throws(() => store.saveDeck(edited, 'sunken-treasures'), /read-only/);
-  assert.throws(() => store.deleteDeck('everything'), DeckError);
-  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'sunken-treasures', 'promos', 'everything']);
-  assert.equal(store.getDeck('promos').name, 'Base + Promos');
+  assert.throws(() => store.deleteDeck('cave-ins'), DeckError);
+  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins']);
+  assert.equal(store.getDeck('promos').name, 'Promos');
+  assert.equal(store.listDecks().find((d) => d.id === saved.id).type, 'deck', 'decks saved before add-ons are decks');
   assert.throws(() => store.saveDeck(edited, '../../etc/passwd'), /No such deck/);
   assert.equal(store.getDeck('../x'), null);
   store.deleteDeck(saved.id);
@@ -178,7 +182,8 @@ test('deck settings: flooding is a deck setting, not inferred from the cards', (
   const ST = BUILTIN_DECKS.find((d) => d.id === 'sunken-treasures');
   assert.equal(BASE_DECK.settings.flooding, false);
   assert.equal(ST.settings.flooding, true);
-  const flooded = (deck) => { const g = new Game('F'); g.addPlayer('A'); g.addPlayer('B'); g.chooseDeck(deck); g.start(); return g.board.rooms.some((r) => r.flooded); };
+  const flooded = (pack) => { const g = new Game('F'); g.addPlayer('A'); g.addPlayer('B'); if (pack.type === 'addon') g.chooseAddons([pack]); else g.chooseDeck(pack); g.start(); return g.board.rooms.some((r) => r.flooded); };
+  assert.equal(flooded(ST), true);
   // water cards with flooding switched off: a dry dungeon
   const dry = { ...cleanDeck({ ...copy(ST), settings: { flooding: false } }), id: 'dry' };
   assert.equal(dry.settings.flooding, false);

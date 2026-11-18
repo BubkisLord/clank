@@ -1,7 +1,8 @@
 // Custom dungeon decks: validation, the read-only base deck, and registering a deck's cards for a game.
 //
-// A deck is plain JSON: { id, name, settings, cards: [cardData, ...] }. `settings` shape the game around the
-// cards (see DECK_SETTINGS). Card data uses the same shape as the
+// A pack is plain JSON: { id, name, type, settings, cards: [cardData, ...] }. `type` is 'deck' (a full dungeon
+// deck: a game uses exactly one) or 'addon' (a set of extra cards: a game adds any number on top of its deck).
+// `settings` shape the game around the cards (see DECK_SETTINGS). Card data uses the same shape as the
 // definitions in this folder (see README.md), minus functions. Only the effect keys listed below are
 // accepted, so a saved deck can never carry code.
 //
@@ -22,11 +23,12 @@ export const BASE_CARDS = [...monsters, ...devices, ...gems, ...companions];
 // every card that ships with the game (base and expansions); a deck card naming one of these as baseId keeps its id
 const BASE_BY_ID = Object.fromEntries([...BASE_CARDS, ...Object.values(EXPANSIONS).flat()].map((d) => [d.id, d]));
 
-export const LIMITS = { cards: 120, copies: 10, minTotal: 20, maxTotal: 200, name: 32, deckName: 40, text: 240, label: 40, depth: 4 };
+export const TYPES = ['deck', 'addon'];
+export const LIMITS = { cards: 120, copies: 10, minTotal: 20, addonMinTotal: 1, maxTotal: 200, name: 32, deckName: 40, text: 240, label: 40, depth: 4 };
 export const KINDS = ['companion', 'device', 'monster'];
 export const TAGS = ['companion', 'equipment', 'action', 'gem'];
 export const ZONES = ['hand', 'playArea', 'discard'];
-export const FLAGS = ['ignoreMonsterTunnels', 'ignoreCrystalCaves', 'waterBreathing', 'foreseeDragon'];
+export const FLAGS = ['ignoreMonsterTunnels', 'ignoreCrystalCaves', 'waterBreathing', 'foreseeDragon', 'quietCarts'];
 export const HAS = ['crown', 'artifact', 'monkeyIdol', 'chalice'];
 export const WHERE = ['depths', 'crystal'];
 
@@ -43,9 +45,9 @@ function cleanEndScore(v, where) {
 }
 // numeric effect keys and their allowed range
 const NUM = { skill: [0, 10], swords: [0, 10], boots: [0, 10], gold: [0, 10], heal: [0, 10], clank: [-10, 10], draw: [0, 5], teleport: [0, 3], othersClank: [0, 5], allClank: [0, 5], gemDiscount: [0, 5], goldBonus: [0, 5], returnDragonCubes: [0, 10], rage: [-3, 3] };
-const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent'];
+const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent', 'clearRubble'];
 // the order applyEffect handles keys in; one effect object is split into single-key "atoms" in this order
-const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent'];
+const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble'];
 // which effect lists each kind of card may have
 const SLOTS = { companion: ['play', 'acquire', 'arrive', 'discard'], device: ['use', 'acquire', 'arrive'], monster: ['defeat', 'arrive'] };
 
@@ -158,16 +160,19 @@ export function cleanSettings(raw, cards) {
 
 export function cleanDeck(raw) {
   if (!raw || typeof raw !== 'object') bad('Deck is not an object');
-  const name = str(raw.name, LIMITS.deckName, 'Deck name', { required: true });
-  if (!Array.isArray(raw.cards) || !raw.cards.length) bad('A deck needs at least one card');
-  if (raw.cards.length > LIMITS.cards) bad(`A deck can have at most ${LIMITS.cards} different cards`);
+  const type = raw.type === 'addon' ? 'addon' : 'deck'; // decks saved before add-ons existed are decks
+  const what = type === 'addon' ? 'An add-on' : 'A deck';
+  const name = str(raw.name, LIMITS.deckName, type === 'addon' ? 'Add-on name' : 'Deck name', { required: true });
+  if (!Array.isArray(raw.cards) || !raw.cards.length) bad(`${what} needs at least one card`);
+  if (raw.cards.length > LIMITS.cards) bad(`${what} can have at most ${LIMITS.cards} different cards`);
   const cards = raw.cards.map(cleanCard);
   const ids = new Set();
   for (const c of cards) { if (ids.has(c.id)) bad(`Two cards share the id "${c.id}"`); ids.add(c.id); }
   const total = cards.reduce((s, c) => s + c.qty, 0);
-  if (total < LIMITS.minTotal) bad(`A deck needs at least ${LIMITS.minTotal} cards in total (has ${total})`);
-  if (total > LIMITS.maxTotal) bad(`A deck can have at most ${LIMITS.maxTotal} cards in total (has ${total})`);
-  return { name, settings: cleanSettings(raw.settings, cards), cards };
+  const min = type === 'addon' ? LIMITS.addonMinTotal : LIMITS.minTotal;
+  if (total < min) bad(`${what} needs at least ${min} cards in total (has ${total})`);
+  if (total > LIMITS.maxTotal) bad(`${what} can have at most ${LIMITS.maxTotal} cards in total (has ${total})`);
+  return { name, type, settings: cleanSettings(raw.settings, cards), cards };
 }
 
 // Base card definitions as deck data (functions dropped, baseId set).
@@ -176,14 +181,16 @@ export function baseCardData(d) {
   return c;
 }
 
-export const BASE_DECK = Object.freeze({ id: 'base', name: 'Base game', builtin: true, settings: { ...DECK_SETTINGS }, cards: BASE_CARDS.map(baseCardData) });
-// Read-only decks that ship with the game: the base deck, and the base deck with each expansion shuffled in.
-const withSets = (id, name, sets, settings = {}) => Object.freeze({ id, name, builtin: true, settings: { ...DECK_SETTINGS, ...settings }, cards: [...BASE_CARDS, ...sets.flat()].map(baseCardData) });
+export const BASE_DECK = Object.freeze({ id: 'base', name: 'Base game', type: 'deck', builtin: true, settings: { ...DECK_SETTINGS }, cards: BASE_CARDS.map(baseCardData) });
+// Read-only packs that ship with the game: the base deck, and an add-on per expansion or modifier set.
+const addon = (id, name, cards, settings = {}) => Object.freeze({ id, name, type: 'addon', builtin: true, settings: { ...DECK_SETTINGS, ...settings }, cards: cards.map(baseCardData) });
 export const BUILTIN_DECKS = [
   BASE_DECK,
-  withSets('sunken-treasures', 'Base + Sunken Treasures', [EXPANSIONS.sunken], { flooding: true }),
-  withSets('promos', 'Base + Promos', [EXPANSIONS.promos]),
-  withSets('everything', 'Base + Sunken Treasures + Promos', [EXPANSIONS.sunken, EXPANSIONS.promos], { flooding: true }),
+  addon('sunken-treasures', 'Sunken Treasures', EXPANSIONS.sunken, { flooding: true }),
+  addon('promos', 'Promos', EXPANSIONS.promos),
+  addon('dragon-presence', 'Dragon Presence', EXPANSIONS.dragonPresence, { dragonPresence: true }),
+  addon('mine-carts', 'Mine Carts', EXPANSIONS.mineCarts, { mineCarts: true }),
+  addon('cave-ins', 'Cave-ins', EXPANSIONS.caveIns, { caveIns: true }),
 ];
 export const BUILTIN_BY_ID = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d]));
 

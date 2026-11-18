@@ -269,6 +269,7 @@ button.piles { font-family:var(--body); font-size:12.5px; font-weight:normal; le
 
 /* ---------- modals ---------- */
 .modal { position:fixed; inset:0; background:rgba(5,3,8,.7); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px; backdrop-filter:blur(2px); }
+#confirm { z-index:90; } /* above the tutorial panel, alerts and sheets */
 .modal-box { background:linear-gradient(#f3e8cf, #e4d3ad); color:var(--parch-ink); border-radius:6px; padding:22px 26px; max-width:900px; max-height:92vh; overflow:auto; display:flex; flex-direction:column; gap:16px; box-shadow:0 30px 90px rgba(0,0,0,.7), inset 0 0 0 1px #b99a66, inset 0 0 0 5px #efe2c3, inset 0 0 0 6px #b99a66; animation:pop .18s ease-out; }
 @keyframes pop { from { transform:scale(.96); opacity:0; } }
 .modal-box h2, .modal-box h3 { color:var(--parch-ink); font-size:26px; }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../server/game/engine.js';
 import { nextAction } from '../server/game/ai.js';
-import { generateBoard, addMineCarts, Board, CART_CLANK } from '../server/game/board.js';
+import { generateBoard, addMineCarts, Board, CART_CLANK, CART_MAX_TUNNELS, CART_MAX_ROWS } from '../server/game/board.js';
 import { makeRng } from '../server/game/util.js';
 
 const carts = (b) => b.tunnels.filter(([, , o]) => o?.cart);
@@ -46,6 +46,13 @@ function open(b) {
   return seen;
 }
 
+// map rows: rooms whose y is within 40 share a row (as addMineCarts reckons them)
+function rowsOf(b) {
+  const ys = [...new Set(b.rooms.map((r) => r.y))].sort((p, q) => p - q), m = {}; let row = 0;
+  ys.forEach((y, i) => { if (i && y - ys[i - 1] > 40) row++; m[y] = row; });
+  return (r) => m[r.y];
+}
+
 test('mine carts: 2-3 tracks between distant rooms, never the entrance, with a way down to the Depths', () => {
   let withDown = 0, two = 0;
   const N = 300;
@@ -55,7 +62,7 @@ test('mine carts: 2-3 tracks between distant rooms, never the entrance, with a w
     const b = addMineCarts(plain, makeRng(seed));
     assert.equal(b.tunnels.length, plain.tunnels.length + carts(b).length, 'only adds tracks');
     assert.equal(carts(plain).length, 0, 'the original board is unchanged');
-    const ts = carts(b), reach = open(b), ends = new Set();
+    const ts = carts(b), reach = open(b), ends = new Set(), rowOf = rowsOf(b);
     assert.ok(ts.length <= 3, `seed ${seed}: ${ts.length} tracks`);
     if (ts.length >= 2) two++;
     for (const t of ts) {
@@ -64,6 +71,8 @@ test('mine carts: 2-3 tracks between distant rooms, never the entrance, with a w
       assert.ok(!a.start && !c.start, `seed ${seed}: a track at the entrance`);
       assert.ok(reach.has(x) && reach.has(y), `seed ${seed}: a track into the locked Vault`);
       assert.ok(distances(b, x)[y] >= 3, `seed ${seed}: ${x}-${y} only ${distances(b, x)[y]} tunnels apart`);
+      assert.ok(distances(b, x)[y] <= CART_MAX_TUNNELS, `seed ${seed}: ${x}-${y} is ${distances(b, x)[y]} tunnels long`);
+      assert.ok(Math.abs(rowOf(a) - rowOf(c)) <= CART_MAX_ROWS, `seed ${seed}: ${x}-${y} spans rows ${rowOf(a)}-${rowOf(c)}`);
       assert.ok(!throughRoom(b, a, c), `seed ${seed}: ${x}-${y} runs through a room`);
       assert.ok(!ends.has(x) && !ends.has(y), `seed ${seed}: two tracks share a room`);
       ends.add(x); ends.add(y);
@@ -75,12 +84,12 @@ test('mine carts: 2-3 tracks between distant rooms, never the entrance, with a w
       const rooms = b.rooms.filter((r) => reach.has(r.id) && r.id !== 'start');
       for (const a of rooms) {
         const d = distances(b, a.id);
-        for (const c of rooms) if (!a.depths && c.depths && d[c.id] >= 3) assert.ok(throughRoom(b, a, c, 2), `seed ${seed}: missed ${a.id}-${c.id}`);
+        for (const c of rooms) if (!a.depths && c.depths && d[c.id] >= 3 && d[c.id] <= CART_MAX_TUNNELS && Math.abs(rowOf(a) - rowOf(c)) <= CART_MAX_ROWS) assert.ok(throughRoom(b, a, c, 2), `seed ${seed}: missed ${a.id}-${c.id}`);
       }
     }
   }
   assert.ok(two >= N * 0.95, `${two}/${N} boards with at least two tracks`);
-  assert.ok(withDown >= N * 0.75, `${withDown}/${N} boards with a track down to the Depths`);
+  assert.ok(withDown >= N * 0.6, `${withDown}/${N} boards with a track down to the Depths`); // short tracks only: the rest have no clear line down
 });
 
 function setup(n = 2, mods = {}, opts = {}) {
@@ -182,7 +191,7 @@ test('bot games with mine carts finish with legal actions only, and bots ride th
   assert.ok(rides > 0, 'bots never rode a cart');
 });
 
-test('cart tracks favour longer rides: a good share skip four or more tunnels', () => {
+test('cart tracks favour longer rides: a good share skip the most tunnels allowed', () => {
   let far = 0, total = 0;
   for (let i = 0; i < 200; i++) {
     const b = addMineCarts(generateBoard(5000 + i), makeRng(9000 + i));
@@ -191,8 +200,8 @@ test('cart tracks favour longer rides: a good share skip four or more tunnels', 
     for (const [a, c] of carts(b)) {
       const d = { [a]: 0 }, q = [a];
       while (q.length) { const u = q.shift(); for (const v of adj[u] || []) if (d[v] == null) { d[v] = d[u] + 1; q.push(v); } }
-      total++; if (d[c] >= 4) far++;
+      total++; if (d[c] >= CART_MAX_TUNNELS) far++;
     }
   }
-  assert.ok(far / total >= 0.2, `only ${far}/${total} tracks skip 4+ tunnels`);
+  assert.ok(far / total >= 0.15, `only ${far}/${total} tracks skip ${CART_MAX_TUNNELS} tunnels`);
 });

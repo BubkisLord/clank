@@ -353,16 +353,23 @@ export function collapseTunnelAt(board, i) {
 // Mine carts: a few cart tracks, each a straight two-way line between two rooms that are far apart
 // by tunnel. Riding one always costs 1 Boot and makes CART_CLANK Clank! (see Game#legalFor).
 // A track is an ordinary tunnel tuple [a, b, { cart: true }]. Returns a new Board.
-// Rules: ends at least 3 tunnels apart and not already linked, never the entrance or the locked
+// Rules: ends 3 to CART_MAX_TUNNELS tunnels apart and at most CART_MAX_ROWS rows apart (so a ride saves
+// a few Boots but never drops you from the top of the map to the bottom of the Depths), not already linked, never the entrance or the locked
 // Vault pocket, ends never shared between tracks, the line never runs through another room's box or
 // over another track, and at least one track joins the surface to the Depths. Longer rides win,
 // then lines that cross fewer tunnels and keep clear of rooms. When no pair fits, the board gets fewer tracks.
 export const CART_CLANK = 2;
+export const CART_MAX_TUNNELS = 4, CART_MAX_ROWS = 2;
 export function addMineCarts(board, rnd = rand) {
   const G = board.geometry || RANDOM_GEOMETRY;
   const rooms = board.rooms.filter((r) => !r.start);
   const want = rooms.length >= 34 ? 3 : 2; // the bigger dungeons (five rooms on the bottom row) get three
   const pos = (id) => board.room(id);
+  // rows of the map (generated boards don't keep them): rooms whose y is within 40 share a row
+  const ys = [...new Set(board.rooms.map((r) => r.y))].sort((p, q) => p - q);
+  const rowOfY = {}; let row = 0;
+  ys.forEach((y, i) => { if (i && y - ys[i - 1] > 40) row++; rowOfY[y] = row; });
+  const rowOf = (r) => rowOfY[r.y];
   // tunnel distance between rooms, ignoring locks and one-way arrows
   const adj = {};
   for (const [a, b] of board.tunnels) { (adj[a] ||= new Set()).add(b); (adj[b] ||= new Set()).add(a); }
@@ -377,7 +384,7 @@ export function addMineCarts(board, rnd = rand) {
   const ok = rooms.filter((r) => open[r.id] != null);
   // clearance: the widest gap (from CLEARANCES) the line keeps from every other room's box; the rail is
   // drawn under the rooms, so a narrow gap still reads, but roomier lines are preferred
-  const CLEARANCES = [12, 8, 5, 2, 0], MIN_SHOWN = 110;
+  const CLEARANCES = [12, 8, 5, 2], MIN_SHOWN = 110;
   const clearance = (a, b) => CLEARANCES.find((m) => !board.rooms.some((r) => r !== a && r !== b && segIntersectsRect(a, b, r.x, r.y, G.roomW / 2 + m, G.roomH / 2 + m)));
   const straight = board.tunnels.filter(([, , o]) => !o?.shortcut && !o?.cart);
   const cands = [];
@@ -386,6 +393,8 @@ export function addMineCarts(board, rnd = rand) {
     for (let j = i + 1; j < ok.length; j++) {
       const b = ok[j];
       if (d[b.id] == null || d[b.id] < 3) continue; // also rules out rooms already linked
+      // a shortcut, not an express lift: at most CART_MAX_TUNNELS tunnels' worth and CART_MAX_ROWS rows of depth
+      if (d[b.id] > CART_MAX_TUNNELS || Math.abs(rowOf(a) - rowOf(b)) > CART_MAX_ROWS) continue;
       // how much track shows between the two room boxes: a stub between neighbours is a poor ride
       const dx = Math.abs(a.x - b.x), dy = Math.abs(a.y - b.y), len = Math.hypot(dx, dy);
       const shown = len * Math.max(0, 1 - 2 * Math.min(G.roomW / 2 / (dx || 1e-9), G.roomH / 2 / (dy || 1e-9)));

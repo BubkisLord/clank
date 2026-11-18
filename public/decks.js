@@ -129,7 +129,7 @@
 
   const readOnly = () => !!draft?.builtin;
   const dirty = () => !!draft && !draft.builtin && JSON.stringify(strip(draft)) !== savedJSON;
-  const strip = (d) => ({ name: d.name, cards: d.cards });
+  const strip = (d) => ({ name: d.name, settings: d.settings, cards: d.cards });
   const uidCard = () => 'card_' + Math.random().toString(36).slice(2, 8);
   const preview = (c) => ({ id: c.id, name: c.name || 'Unnamed', kind: c.kind, tags: c.tags || [], cost: c.cost ?? 0, swords: c.swords ?? 0, points: c.points || 0, dragon: !!c.dragon, danger: !!c.danger, text: c.text || '', reserve: false });
 
@@ -168,7 +168,7 @@
     if (!force && dirty() && !await askConfirm('You have unsaved changes. Switch decks and lose them?', { ok: 'Switch', danger: true })) { renderList(); return; }
     try {
       const d = await api('GET', `/${encodeURIComponent(id)}`);
-      draft = { id: d.id, name: d.name, builtin: !!d.builtin, cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
+      draft = { id: d.id, name: d.name, builtin: !!d.builtin, settings: { flooding: !!d.settings?.flooding }, cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
       savedJSON = JSON.stringify(strip(draft));
       sel = null; closeSheet();
       localStorage.setItem('clank:deck', id);
@@ -199,7 +199,7 @@
   async function cloneDeck() {
     if (!draft) return;
     if (dirty() && !await askConfirm('Clone the deck as it is now, including unsaved changes?', { ok: 'Clone' })) return;
-    create({ name: `${draft.name} (copy)`.slice(0, 40), cards: draft.cards }, 'Cloned: you are now editing the copy');
+    create({ name: `${draft.name} (copy)`.slice(0, 40), settings: draft.settings, cards: draft.cards }, 'Cloned: you are now editing the copy');
   }
   async function deleteDeck() {
     if (!draft || readOnly()) return;
@@ -209,7 +209,7 @@
   }
   function exportDeck() {
     if (!draft) return;
-    const blob = new Blob([JSON.stringify({ name: draft.name, cards: draft.cards }, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify({ name: draft.name, settings: draft.settings, cards: draft.cards }, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = `${draft.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'deck'}.json`;
@@ -219,7 +219,7 @@
   async function importDeck(file) {
     try {
       const data = JSON.parse(await file.text());
-      await create({ name: data.name || file.name.replace(/\.json$/i, ''), cards: data.cards }, 'Deck imported');
+      await create({ name: data.name || file.name.replace(/\.json$/i, ''), settings: data.settings, cards: data.cards }, 'Deck imported');
     } catch (e) { toast(e instanceof SyntaxError ? 'That file is not valid JSON' : e.message); }
   }
 
@@ -304,7 +304,19 @@
       `${sum((c) => c.kind === 'companion' && !(c.tags || []).includes('gem'))} companions`, `${sum((c) => (c.tags || []).includes('gem'))} gems`,
       `${sum((c) => c.dragon)} with dragon`,
     ];
+    renderSettings();
     $('wsStats').innerHTML = bits.join(' · ') + (total < LIMIT.minTotal ? ` <span class="bad">— needs at least ${LIMIT.minTotal}</span>` : total > LIMIT.maxTotal ? ` <span class="bad">— at most ${LIMIT.maxTotal}</span>` : '');
+  }
+
+  // Deck settings: how the deck shapes the dungeon (saved with the deck)
+  const usesWater = (cards) => /waterBreathing|inFlooded|"flooded":true/.test(JSON.stringify(cards));
+  function renderSettings() {
+    const s = draft.settings, dis = readOnly() ? 'disabled' : '';
+    const dry = !s.flooding && usesWater(draft.cards);
+    $('wsSettings').innerHTML = `<span class="ws-settings-l">Deck settings</span>
+      <label class="ws-chk" title="About a third of the rooms in the Depths start flooded. Swimming between flooded rooms costs 2 Boots, and a thief who starts their turn underwater must reach a dry room or take 1 damage."><input type="checkbox" data-set="flooding" ${s.flooding ? 'checked' : ''} ${dis}> 🌊 Flooded rooms</label>
+      ${dry ? '<span class="warn">Some cards here only work in flooded rooms: turn flooding on, or they will do little.</span>' : ''}`;
+    $('wsSettings').querySelectorAll('[data-set]').forEach((el) => { el.onchange = () => { if (readOnly()) return; draft.settings[el.dataset.set] = el.checked; changed(); }; });
   }
 
   function renderFilters() {

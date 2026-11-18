@@ -173,3 +173,26 @@ test('"choose N" is validated: fewer picks than options, at most three', () => {
   assert.throws(() => cleanCard(card(opts(2), 2)), DeckError);
   assert.throws(() => cleanCard(card(opts(4), 4)), DeckError);
 });
+
+test('deck settings: flooding is a deck setting, not inferred from the cards', () => {
+  const ST = BUILTIN_DECKS.find((d) => d.id === 'sunken-treasures');
+  assert.equal(BASE_DECK.settings.flooding, false);
+  assert.equal(ST.settings.flooding, true);
+  const flooded = (deck) => { const g = new Game('F'); g.addPlayer('A'); g.addPlayer('B'); g.setDeck(deck); g.start(); return g.board.rooms.some((r) => r.flooded); };
+  // water cards with flooding switched off: a dry dungeon
+  const dry = { ...cleanDeck({ ...copy(ST), settings: { flooding: false } }), id: 'dry' };
+  assert.equal(dry.settings.flooding, false);
+  assert.equal(flooded(dry), false);
+  // base cards with flooding switched on: a flooded dungeon
+  const wet = { ...cleanDeck({ ...copy(BASE_DECK), settings: { flooding: true } }), id: 'wet' };
+  assert.equal(flooded(wet), true);
+  // decks saved before settings existed keep flooding if a card mentions water
+  const { settings, ...old } = copy(ST);
+  assert.equal(cleanDeck(old).settings.flooding, true);
+  assert.equal(cleanDeck({ name: 'Old base', cards: copy(BASE_DECK.cards) }).settings.flooding, false);
+  // the store keeps settings, and lists them for the lobby
+  const saved = store.saveDeck({ name: 'Wet', settings: { flooding: true }, cards: BASE_DECK.cards });
+  assert.equal(store.getDeck(saved.id).settings.flooding, true);
+  assert.equal(store.listDecks().find((d) => d.id === saved.id).settings.flooding, true);
+  store.deleteDeck(saved.id);
+});

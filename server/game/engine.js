@@ -4,7 +4,7 @@ import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildRes
 import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
-import { BASE_DECK, registerDeck, needsFlooding } from './cards/decks.js';
+import { BASE_DECK, DECK_SETTINGS, cleanSettings, registerDeck } from './cards/decks.js';
 
 const COLORS = ['red', 'blue', 'green', 'yellow'];
 const MAX_PLAYERS = 4;
@@ -64,7 +64,7 @@ export class Game {
     this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: strength } }
     this.version = 0;
     this.createdAt = Date.now();
-    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, dragonPresence: false, dragonAwareness: 'stirring' };
+    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, dragonPresence: false, dragonAwareness: 'stirring' };
     this.deck = BASE_DECK;
     this.customCards = [];
   }
@@ -89,6 +89,7 @@ export class Game {
     this.deck = deck || BASE_DECK;
     this.options.deck = this.deck.id;
     this.options.deckName = this.deck.name;
+    this.options.deckSettings = cleanSettings(this.deck.settings, this.deck.cards);
   }
 
   // ---------------- lobby ----------------
@@ -140,7 +141,7 @@ export class Game {
       this.dragonAim();
       this.log(`Dragon Presence (${this.dragonSense.label}): the dragon lies in ${nest.name}. It hunts the Depths by sound — every Clank! you make down there tells it where to look.`);
     }
-    if (needsFlooding(this.deck)) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
+    if (this.options.deckSettings.flooding) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
     this.dungeonDeck = buildDungeonDeck(list);
     this.deckCounts = {}; // how many of each card the dungeon deck started with (public: it is the deck list)
     for (const x of list) this.deckCounts[x.id] = (this.deckCounts[x.id] || 0) + x.qty;

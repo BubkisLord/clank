@@ -580,6 +580,7 @@ textarea { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); 
 html.dark select, html.dark textarea { background:#18141d; border-color:var(--stone-line); }
 .deck-pick select { width:100%; }
 .deck-pick b { font-family:var(--display); font-size:17px; }
+.deck-pick .deck-set { display:inline-block; margin-top:6px; font-size:13px; color:var(--muted); }
 #options .deck-pick { grid-column:2 / -1; }
 
 #workshop { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--ink); color:var(--text); }
@@ -610,6 +611,9 @@ html.dark select, html.dark textarea { background:#18141d; border-color:var(--st
 .ws-stats { font-size:13px; color:var(--muted); }
 .ws-stats b { color:var(--text); font-weight:normal; font-family:var(--caps); }
 .ws-stats .bad, .ws-stats b.bad { color:var(--ember); }
+.ws-settings { display:flex; align-items:center; gap:14px; flex-wrap:wrap; font-size:13px; }
+.ws-settings-l { font-family:var(--caps); color:var(--muted); letter-spacing:.06em; text-transform:uppercase; font-size:12px; }
+.ws-settings .warn { color:var(--ember); }
 .ws-notice { background:rgba(227,168,58,.12); border:1px solid var(--gold-2); border-radius:6px; padding:8px 12px; font-size:14px; display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
 .ws-notice.err { background:rgba(166,46,34,.18); border-color:var(--blood); }
 .ws-filters { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
@@ -676,7 +680,7 @@ button.danger { background:linear-gradient(#a8392c, #6e221a); border-color:#c957
 /* light (parchment) theme */
 html:not(.dark) #workshop { background:#e9dcbc; color:var(--parch-ink); }
 html:not(.dark) #wsDecks, html:not(.dark) #wsEditor { background:#efe3c6; }
-html:not(.dark) .ws-stats, html:not(.dark) .ws-f, html:not(.dark) .ws-empty, html:not(.dark) .ws-fxrow label, html:not(.dark) .ws-trash, html:not(.dark) .ws-addfx { color:var(--parch-muted); }
+html:not(.dark) .ws-stats, html:not(.dark) .ws-settings-l, html:not(.dark) .ws-f, html:not(.dark) .ws-empty, html:not(.dark) .ws-fxrow label, html:not(.dark) .ws-trash, html:not(.dark) .ws-addfx { color:var(--parch-muted); }
 html:not(.dark) .ws-stats b, html:not(.dark) .ws-chk { color:var(--parch-ink); }
 html:not(.dark) .ws-fx { background:rgba(255,248,230,.6); border-color:#c9b282; }
 html:not(.dark) .ws-slot, html:not(.dark) .ws-cardbtns { border-top-color:#c9b282; }

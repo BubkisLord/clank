@@ -1,6 +1,7 @@
 // Custom dungeon decks: validation, the read-only base deck, and registering a deck's cards for a game.
 //
-// A deck is plain JSON: { id, name, cards: [cardData, ...] }. Card data uses the same shape as the
+// A deck is plain JSON: { id, name, settings, cards: [cardData, ...] }. `settings` shape the game around the
+// cards (see DECK_SETTINGS). Card data uses the same shape as the
 // definitions in this folder (see README.md), minus functions. Only the effect keys listed below are
 // accepted, so a saved deck can never carry code.
 //
@@ -145,6 +146,14 @@ export function cleanCard(raw, i = 0) {
   return c;
 }
 
+// Deck settings: how the deck shapes the dungeon. flooding: flood part of the Depths (Sunken Treasures).
+export const DECK_SETTINGS = Object.freeze({ flooding: false });
+// Decks saved before settings existed flooded the Depths whenever a card mentioned water: keep that.
+export function cleanSettings(raw, cards) {
+  if (!raw || typeof raw !== 'object') return { ...DECK_SETTINGS, flooding: usesWater(cards) };
+  return { flooding: !!raw.flooding };
+}
+
 export function cleanDeck(raw) {
   if (!raw || typeof raw !== 'object') bad('Deck is not an object');
   const name = str(raw.name, LIMITS.deckName, 'Deck name', { required: true });
@@ -156,7 +165,7 @@ export function cleanDeck(raw) {
   const total = cards.reduce((s, c) => s + c.qty, 0);
   if (total < LIMITS.minTotal) bad(`A deck needs at least ${LIMITS.minTotal} cards in total (has ${total})`);
   if (total > LIMITS.maxTotal) bad(`A deck can have at most ${LIMITS.maxTotal} cards in total (has ${total})`);
-  return { name, cards };
+  return { name, settings: cleanSettings(raw.settings, cards), cards };
 }
 
 // Base card definitions as deck data (functions dropped, baseId set).
@@ -165,22 +174,22 @@ export function baseCardData(d) {
   return c;
 }
 
-export const BASE_DECK = Object.freeze({ id: 'base', name: 'Base game', builtin: true, cards: BASE_CARDS.map(baseCardData) });
+export const BASE_DECK = Object.freeze({ id: 'base', name: 'Base game', builtin: true, settings: { ...DECK_SETTINGS }, cards: BASE_CARDS.map(baseCardData) });
 // Read-only decks that ship with the game: the base deck, and the base deck with each expansion shuffled in.
-const withSets = (id, name, sets) => Object.freeze({ id, name, builtin: true, cards: [...BASE_CARDS, ...sets.flat()].map(baseCardData) });
+const withSets = (id, name, sets, settings = {}) => Object.freeze({ id, name, builtin: true, settings: { ...DECK_SETTINGS, ...settings }, cards: [...BASE_CARDS, ...sets.flat()].map(baseCardData) });
 export const BUILTIN_DECKS = [
   BASE_DECK,
-  withSets('sunken-treasures', 'Base + Sunken Treasures', [EXPANSIONS.sunken]),
+  withSets('sunken-treasures', 'Base + Sunken Treasures', [EXPANSIONS.sunken], { flooding: true }),
   withSets('promos', 'Base + Promos', [EXPANSIONS.promos]),
-  withSets('everything', 'Base + Sunken Treasures + Promos', [EXPANSIONS.sunken, EXPANSIONS.promos]),
+  withSets('everything', 'Base + Sunken Treasures + Promos', [EXPANSIONS.sunken, EXPANSIONS.promos], { flooding: true }),
 ];
 export const BUILTIN_BY_ID = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d]));
 
-// Does this deck need flooded rooms on the board? (any card that mentions water)
-export function needsFlooding(deck) {
+// Does any card mention water (flooded rooms, breathing underwater)? Such cards do little without flooding.
+export function usesWater(cards) {
   const walk = (list) => (list || []).some((e) => e.flag === 'waterBreathing' || e.when?.inFlooded || walk(e.effects) || walk(e.discardThen)
     || (e.choose || []).some((o) => o.requires?.flooded || walk(o.effects)));
-  return deck.cards.some((c) => ['play', 'use', 'defeat', 'acquire', 'arrive', 'discard'].some((s) => walk(c[s])));
+  return cards.some((c) => ['play', 'use', 'defeat', 'acquire', 'arrive', 'discard'].some((s) => walk(c[s])));
 }
 
 // What decides a card's identity at runtime: everything except deck bookkeeping.

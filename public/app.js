@@ -322,7 +322,7 @@ function render() {
     const seg = (key, cur, items, cls = '') => `<div class="seg ${cls}">${items.map(([v, l, tip]) => `<button data-opt="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}" title="${tip}" ${dis}>${l}</button>`).join('')}</div>`;
     $('options').innerHTML = `<span class="opt-l">Deck</span><div class="deck-pick">${host
         ? `<select id="deckSel" title="Which cards stock the dungeon deck">${(deckList || [{ id: o.deck, name: o.deckName }]).map((d) => `<option value="${esc(d.id)}" ${d.id === o.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`
-        : `<b>${esc(o.deckName || 'Base game')}</b>`}</div>`
+        : `<b>${esc(o.deckName || 'Base game')}</b>`}${o.deckSettings?.flooding ? '<span class="deck-set" title="This deck floods about a third of the Depths: swimming costs 2 Boots, and you must surface each turn or take 1 damage">🌊 Flooded rooms</span>' : ''}</div>`
       + `<span class="opt-l">Dragon</span>`
       + seg('dragonPresence', o.dragonPresence ? '1' : '0', [['0', 'Classic', 'The dragon only attacks from its lair, as in the board game'], ['1', 'Dragon Presence', 'A dragon token prowls the Depths, hunting by sound: Clank! you make down there draws it to you. When it finds a thief it bites for 2 damage, and its attacks deal double damage to anyone in its room. Start your turn in its room and you get +1 Boot to flee.']], 'wide')
       + (o.dragonPresence ? `<span class="opt-l">Awareness</span>` + seg('dragonAwareness', o.dragonAwareness || 'stirring', [

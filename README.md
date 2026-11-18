@@ -104,7 +104,8 @@ Every game uses a freshly generated dungeon and turns end automatically.
     (1900×1130, 5–6 rooms a row and a fifth Depths row) and holds ten artifacts: a second 10, 15
     and 20. More secret rooms (two sets of secret tokens), a second surface market and crystal cave,
     3 Master Keys, 3 Backpacks and Crowns 10/9/8/7 in the market, and half as many again of each
-    Reserve card. Starting Clank! by seat is 3 2 1 1 0 for five and 3 2 2 1 1 0 for six. With
+    Reserve card, and 30 black cubes in the dragon bag instead of 24. Footprint tunnels are rarer on the
+    big map, so it holds about as many as a normal map (about 10): the extra size is real distance. Starting Clank! by seat is 3 2 1 1 0 for five and 3 2 2 1 1 0 for six. With
     fewer than five players, one artifact room per missing player is removed (at most three).
     Unticking it is refused while more than four are seated.
 - **Deck and add-ons**: the host picks one deck (a full dungeon deck, such as the base game) and

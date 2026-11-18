@@ -11,6 +11,7 @@ export const RAGE_START = { 2: 2, 3: 1, 4: 0, 5: 0, 6: 0 }; // index by player c
 export const HEALTH_MAX = 10;
 export const CLANK_SUPPLY = 30;
 export const DRAGON_CUBES = 24;
+export const DRAGON_CUBES_LARGE = 30; // 4-6 players: more thieves' cubes in the bag, so a few more black ones too
 export const MASTERY_POINTS = 20;
 export const MARKET_PRICE = 7;
 export const ARTIFACTS = [5, 7, 10, 15, 20, 25, 30];
@@ -261,14 +262,17 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
   }
 
   // --- hazards ---
+  // the big map has ~40% more tunnels: footprints are rarer there, so a map holds about as many as a normal one
+  // (about 10) and the extra size is real distance, not more double-Boot tunnels
+  const footprints = large ? 0.12 : 0.17;
   for (const t of tunnels) {
     const [a, b] = t; const o = t[2] = t[2] || {};
     if (a === 'start' || b === 'start') continue;
     const deep = byId[a].depths || byId[b].depths;
     const roll = rnd();
-    if (roll < 0.17) o.boots = 2;
-    else if (roll < 0.33) o.monsters = deep && rnd() < 0.22 ? 2 : 1;
-    else if (roll < 0.41) o.oneWay = true;
+    if (roll < footprints) o.boots = 2;
+    else if (roll < footprints + 0.16) o.monsters = deep && rnd() < 0.22 ? 2 : 1;
+    else if (roll < footprints + 0.24) o.oneWay = true;
   }
   // locks: every tunnel crossing the Vault pocket boundary is locked and otherwise plain;
   // tunnels inside the pocket are plain

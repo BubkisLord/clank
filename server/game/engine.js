@@ -1,7 +1,7 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
+import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, DRAGON_CUBES_LARGE, MASTERY_POINTS, MARKET_PRICE, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
 import { BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
@@ -222,7 +222,7 @@ export class Game {
     this.reserve = buildReserve();
     if (large) for (const k of Object.keys(this.reserve)) this.reserve[k] = Math.ceil(this.reserve[k] * 1.5);
     this.clankArea = {};
-    this.bag = { black: DRAGON_CUBES };
+    this.bag = { black: large ? DRAGON_CUBES_LARGE : DRAGON_CUBES };
     this.setAside = { black: 0 };
     this.rage = RAGE_START[Math.max(2, n)] ?? 0;
     this.market = large ? { masterKey: 3, backpack: 3, crowns: [10, 9, 8, 7] } : { masterKey: 2, backpack: 2, crowns: [10, 9, 8] };

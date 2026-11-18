@@ -41,6 +41,7 @@ test('six players: start Clank! by seat, bigger market, and the game plays out',
   const clank = g.players.map((p) => g.clankArea[p.id]); // relative: an Arrive card in the opening row may add to everyone
   assert.deepEqual(clank.map((c) => c - clank[5]), [3, 2, 2, 1, 1, 0]);
   assert.deepEqual(g.market, { masterKey: 3, backpack: 3, crowns: [10, 9, 8, 7] });
+  assert.equal(g.bag.black, 30);
   assert.equal(Object.values(g.rooms).filter((r) => r.artifact).length, LARGE_ARTIFACTS.length);
   playOut(g);
   assert.equal(g.phase, 'ended');
@@ -50,4 +51,9 @@ test('fewer players on the big map remove artifacts room by room (duplicates cou
   const g = lobby(2);
   g.start();
   assert.equal(Object.values(g.rooms).filter((r) => r.artifact).length, LARGE_ARTIFACTS.length - 3);
+});
+
+test('the big map has no more footprint tunnels than a normal one', () => {
+  const count = (large) => { let n = 0; for (let s = 1; s <= 100; s++) n += generateBoard(s, { large }).tunnels.filter(([, , o]) => o?.boots === 2).length; return n / 100; };
+  assert.ok(count(true) <= count(false) * 1.05, `${count(true)} vs ${count(false)}`);
 });

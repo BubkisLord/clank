@@ -154,6 +154,13 @@ $('name').value = localStorage.getItem('clank:name') || '';
 $('name').onchange = () => localStorage.setItem('clank:name', $('name').value);
 
 // decks the host can pick in the waiting room
+// Map modifiers: the host switches them on in the lobby (a deck can switch them on by default)
+const MODIFIERS = [
+  ['caveIns', 'Cave-ins', 'Every dragon attack brings down a tunnel in the Depths. The way home can close behind you, though never completely.'],
+  ['flooding', 'Flooded rooms', 'About a third of the Depths is flooded. Swimming between flooded rooms costs 2 Boots, and you must reach a dry room each turn or take 1 damage.'],
+  ['mineCarts', 'Mine carts', 'A few cart tracks link distant rooms. Ride one for 1 Boot, but the rattle makes 2 Clank!.'],
+  ['darkness', 'Darkness', 'The Depths are dark: you only see the room you are in and the rooms next to it, and remember what you saw.'],
+];
 let deckList = null;
 async function loadDeckList() {
   try { deckList = await (await fetch('/api/decks')).json(); if (state?.phase === 'lobby') render(); } catch { /* keep the current one */ }
@@ -322,7 +329,7 @@ function render() {
     const seg = (key, cur, items, cls = '') => `<div class="seg ${cls}">${items.map(([v, l, tip]) => `<button data-opt="${key}" data-val="${v}" class="${cur === v ? 'on' : ''}" title="${tip}" ${dis}>${l}</button>`).join('')}</div>`;
     $('options').innerHTML = `<span class="opt-l">Deck</span><div class="deck-pick">${host
         ? `<select id="deckSel" title="Which cards stock the dungeon deck">${(deckList || [{ id: o.deck, name: o.deckName }]).map((d) => `<option value="${esc(d.id)}" ${d.id === o.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`
-        : `<b>${esc(o.deckName || 'Base game')}</b>`}${o.deckSettings?.flooding ? '<span class="deck-set" title="This deck floods about a third of the Depths: swimming costs 2 Boots, and you must surface each turn or take 1 damage">🌊 Flooded rooms</span>' : ''}${o.deckSettings?.dragonPresence ? '<span class="deck-set" title="This deck turns Dragon Presence on when picked; you can still switch it off below">Dragon Presence Default</span>' : ''}</div>`
+        : `<b>${esc(o.deckName || 'Base game')}</b>`}</div>`
       + `<span class="opt-l">Dragon</span>`
       + seg('dragonPresence', o.dragonPresence ? '1' : '0', [['0', 'Classic', 'The dragon only attacks from its lair, as in the board game'], ['1', 'Dragon Presence', 'A dragon token prowls the Depths, hunting by sound: Clank! you make down there draws it to you. When it finds a thief it bites for 2 damage, and its attacks deal double damage to anyone in its room. Start your turn in its room and you get +1 Boot to flee.']], 'wide')
       + (o.dragonPresence ? `<span class="opt-l">Awareness</span>` + seg('dragonAwareness', o.dragonAwareness || 'stirring', [
@@ -333,6 +340,10 @@ function render() {
         + seg('botLevel', o.botLevel || 'medium', [['easy', 'Easy', 'Sloppy: misjudges cards, wounds and prompts'], ['medium', 'Medium', 'Solid, straightforward play'], ['hard', 'Hard', 'Plans detours and races rivals to artifacts']])
         + seg('botPace', o.botPace || 'mixed', [['reckless', 'Reckless', 'Bots grab the nearest artifact and run: shorter games'], ['mixed', 'Mixed', 'A mix of fast and slow bots'], ['patient', 'Patient', 'Bots build their decks and delve deep: longer games']]) : '');
     if ($('deckSel')) { $('deckSel').onchange = (e) => send({ type: 'option', key: 'deck', value: e.target.value }); if (!deckList) loadDeckList(); }
+    const mods = o.modifiers || {};
+    $('modifiers').innerHTML = `<h3>Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
+      + (host ? '<p class="muted">Picking a deck applies its defaults.</p>' : '');
+    $('modifiers').querySelectorAll('[data-mod]').forEach((el) => { el.onchange = () => send({ type: 'option', key: el.dataset.mod, value: el.checked }); });
     $('options').querySelectorAll('[data-opt]').forEach((b) => { b.onclick = () => send({ type: 'option', key: b.dataset.opt, value: b.dataset.opt === 'dragonPresence' ? b.dataset.val === '1' : b.dataset.val }); });
     return;
   }

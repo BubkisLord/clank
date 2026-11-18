@@ -178,7 +178,7 @@ test('deck settings: flooding is a deck setting, not inferred from the cards', (
   const ST = BUILTIN_DECKS.find((d) => d.id === 'sunken-treasures');
   assert.equal(BASE_DECK.settings.flooding, false);
   assert.equal(ST.settings.flooding, true);
-  const flooded = (deck) => { const g = new Game('F'); g.addPlayer('A'); g.addPlayer('B'); g.setDeck(deck); g.start(); return g.board.rooms.some((r) => r.flooded); };
+  const flooded = (deck) => { const g = new Game('F'); g.addPlayer('A'); g.addPlayer('B'); g.chooseDeck(deck); g.start(); return g.board.rooms.some((r) => r.flooded); };
   // water cards with flooding switched off: a dry dungeon
   const dry = { ...cleanDeck({ ...copy(ST), settings: { flooding: false } }), id: 'dry' };
   assert.equal(dry.settings.flooding, false);
@@ -211,4 +211,17 @@ test('deck settings: a deck can switch Dragon Presence on by default; the host c
   const h = new Game('DP2'); h.addPlayer('A'); h.addPlayer('B');
   h.chooseDeck(dragonDeck); h.chooseDeck(BASE_DECK);
   assert.equal(h.options.dragonPresence, false, 'picking a deck without it switches it back off');
+});
+
+test('map modifiers: the host toggles them; picking a deck applies its defaults', () => {
+  const g = new Game('M'); g.addPlayer('A'); g.addPlayer('B');
+  assert.deepEqual(g.options.modifiers, { caveIns: false, flooding: false, mineCarts: false, darkness: false });
+  const deck = { ...cleanDeck({ ...copy(BASE_DECK), settings: { caveIns: true, darkness: true } }), id: 'mods' };
+  g.chooseDeck(deck);
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: false, mineCarts: false, darkness: true });
+  g.setOption('darkness', false); g.setOption('flooding', true);
+  assert.deepEqual(g.options.modifiers, { caveIns: true, flooding: true, mineCarts: false, darkness: false });
+  g.setDeck(deck); // re-read at start: the host's choices stand
+  g.start();
+  assert.ok(g.board.rooms.some((r) => r.flooded));
 });

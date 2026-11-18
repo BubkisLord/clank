@@ -4,7 +4,7 @@ import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildRes
 import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
-import { BASE_DECK, DECK_SETTINGS, cleanSettings, registerDeck } from './cards/decks.js';
+import { BASE_DECK, DECK_SETTINGS, MODIFIERS, cleanSettings, registerDeck } from './cards/decks.js';
 
 const COLORS = ['red', 'blue', 'green', 'yellow'];
 const MAX_PLAYERS = 4;
@@ -64,14 +64,15 @@ export class Game {
     this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: strength } }
     this.version = 0;
     this.createdAt = Date.now();
-    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, dragonPresence: false, dragonAwareness: 'stirring' };
+    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, modifiers: Object.fromEntries(MODIFIERS.map((k) => [k, false])), dragonPresence: false, dragonAwareness: 'stirring' };
     this.deck = BASE_DECK;
     this.customCards = [];
   }
 
   setOption(key, value) {
     if (this.phase !== 'lobby') fail('Options can only be changed before the game starts');
-    if (key === 'dragonPresence') this.options.dragonPresence = !!value;
+    if (MODIFIERS.includes(key)) this.options.modifiers[key] = !!value;
+    else if (key === 'dragonPresence') this.options.dragonPresence = !!value;
     else if (key === 'dragonAwareness' && AWARENESS[value]) this.options.dragonAwareness = value;
     else if (key === 'botLevel' && LEVELS[value]) this.options.botLevel = value;
     else if (key === 'botPace' && PACES[value]) {
@@ -96,6 +97,7 @@ export class Game {
   chooseDeck(deck) {
     this.setDeck(deck);
     this.options.dragonPresence = this.options.deckSettings.dragonPresence;
+    for (const k of MODIFIERS) this.options.modifiers[k] = this.options.deckSettings[k];
   }
 
   // ---------------- lobby ----------------
@@ -147,7 +149,7 @@ export class Game {
       this.dragonAim();
       this.log(`Dragon Presence (${this.dragonSense.label}): the dragon lies in ${nest.name}. It hunts the Depths by sound — every Clank! you make down there tells it where to look.`);
     }
-    if (this.options.deckSettings.flooding) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
+    if (this.options.modifiers.flooding) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
     this.dungeonDeck = buildDungeonDeck(list);
     this.deckCounts = {}; // how many of each card the dungeon deck started with (public: it is the deck list)
     for (const x of list) this.deckCounts[x.id] = (this.deckCounts[x.id] || 0) + x.qty;

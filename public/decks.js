@@ -168,7 +168,7 @@
     if (!force && dirty() && !await askConfirm('You have unsaved changes. Switch decks and lose them?', { ok: 'Switch', danger: true })) { renderList(); return; }
     try {
       const d = await api('GET', `/${encodeURIComponent(id)}`);
-      draft = { id: d.id, name: d.name, builtin: !!d.builtin, settings: { flooding: !!d.settings?.flooding, dragonPresence: !!d.settings?.dragonPresence }, cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
+      draft = { id: d.id, name: d.name, builtin: !!d.builtin, settings: Object.fromEntries([...MODIFIERS.map(([id]) => id), 'dragonPresence'].map((k) => [k, !!d.settings?.[k]])), cards: d.cards.map((c) => ({ ...c, ...slotAtoms(c) })) };
       savedJSON = JSON.stringify(strip(draft));
       sel = null; closeSheet();
       localStorage.setItem('clank:deck', id);
@@ -313,8 +313,8 @@
   function renderSettings() {
     const s = draft.settings, dis = readOnly() ? 'disabled' : '';
     const dry = !s.flooding && usesWater(draft.cards);
-    $('wsSettings').innerHTML = `<span class="ws-settings-l">Deck settings</span>
-      <label class="ws-chk" title="About a third of the rooms in the Depths start flooded. Swimming between flooded rooms costs 2 Boots, and a thief who starts their turn underwater must reach a dry room or take 1 damage."><input type="checkbox" data-set="flooding" ${s.flooding ? 'checked' : ''} ${dis}> 🌊 Flooded rooms</label>
+    $('wsSettings').innerHTML = `<span class="ws-settings-l" title="Switched on when the host picks this deck; the host can still change them">On by default</span>
+      ${MODIFIERS.map(([id, label, about]) => `<label class="ws-chk" title="${esc(about)}"><input type="checkbox" data-set="${id}" ${s[id] ? 'checked' : ''} ${dis}> ${label}</label>`).join('')}
       <label class="ws-chk" title="Dragon Presence starts switched on when the host picks this deck: a dragon token prowls the Depths, hunting by sound. The host can still turn it off."><input type="checkbox" data-set="dragonPresence" ${s.dragonPresence ? 'checked' : ''} ${dis}> Dragon Presence Default</label>
       ${dry ? '<span class="warn">Some cards here only work in flooded rooms: turn flooding on, or they will do little.</span>' : ''}`;
     $('wsSettings').querySelectorAll('[data-set]').forEach((el) => { el.onchange = () => { if (readOnly()) return; draft.settings[el.dataset.set] = el.checked; changed(); }; });

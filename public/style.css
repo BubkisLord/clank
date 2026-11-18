@@ -580,7 +580,6 @@ textarea { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); 
 html.dark select, html.dark textarea { background:#18141d; border-color:var(--stone-line); }
 .deck-pick select { width:100%; }
 .deck-pick b { font-family:var(--display); font-size:17px; }
-.deck-pick .deck-set { display:inline-block; margin-top:6px; margin-right:14px; font-size:13px; color:var(--muted); }
 #options .deck-pick { grid-column:2 / -1; }
 
 #workshop { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--ink); color:var(--text); }
@@ -791,3 +790,18 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
 #heardNote b { display:block; font-family:var(--display); font-size:17px; color:#ffd2b8; }
 #heardNote span { font-size:13px; color:var(--text); }
 .dragon-next text { font-size:15px; }
+
+/* lobby: map modifiers beside the main panel */
+.wait-row { display:flex; gap:18px; align-items:flex-start; justify-content:center; width:100%; flex-wrap:wrap; }
+#waiting .wait-row > .scroll-panel:first-child { flex:0 1 680px; }
+#modifiers { flex:0 1 270px; width:auto; display:flex; flex-direction:column; gap:8px; }
+#modifiers h3 { margin:0 0 2px; font-family:var(--caps); letter-spacing:.08em; text-transform:uppercase; font-size:14px; color:var(--gold); }
+#modifiers .mod { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--stone-line); border-radius:6px; cursor:pointer; }
+#modifiers .mod.on { border-color:var(--gold-2); background:rgba(227,168,58,.08); }
+#modifiers .mod input { width:16px; height:16px; margin-top:3px; accent-color:var(--gold); flex:none; }
+#modifiers .mod b { display:block; font-weight:normal; font-family:var(--caps); }
+#modifiers .mod small { display:block; color:var(--muted); font-size:12.5px; line-height:1.35; margin-top:2px; }
+#modifiers .mod:has(input:disabled) { cursor:default; }
+#modifiers p { margin:2px 0 0; font-size:12.5px; }
+@media (max-width:1000px) { #modifiers { flex:0 1 680px; } }
+html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }

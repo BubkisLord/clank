@@ -57,7 +57,7 @@
       text: () => `Now spend your Boot: click a glowing room to sneak in. Footprints ${FOOT_ICON} on a tunnel cost an extra Boot. Red tunnels hide monsters that hurt you unless you have Swords.`,
       done: () => P().room !== 'start' || !myTurn() || !okMoves().length },
     { id: 'end', target: '#endTurn', title: 'Ending your turn', hint: 'Press End turn when you are done', skip: () => !myTurn(),
-      text: 'When you have nothing left to do, your turn ends on its own. You can also press <b>End turn</b>. Any cards you have not played are discarded, and you draw a new hand of 5.',
+      text: 'When you have nothing left to do, your turn ends on its own. You can also press <b>End turn</b> once every card in your hand has been played; then you draw a new hand of 5.',
       done: () => !myTurn() },
     { id: 'botTurn', when: () => !myTurn(), target: '#log', tab: 'dungeon', title: () => `${botName()}'s turn`, hint: 'Watch, then it is your turn again',
       text: 'Your turn is over. (It ends by itself once nothing is left to do, or you can press <b>End turn</b>.) Now your rival plays. Everything that happens is written in the <b>Chronicle</b>, and you can click a player at the top of the screen to see their cards.',

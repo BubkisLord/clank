@@ -854,7 +854,7 @@ export class Game {
       return true;
     }).map((sx) => sx.uid);
     const hasAction = moves.some((m) => m.ok) || teleports.length > 0 || canTakeArtifact || canBuy.length > 0 || acquirable.length > 0 || fightable.length > 0 || reserveBuy.length > 0 || t.swords >= 2 || usefulSecrets.length > 0 || t.deferred.length > 0;
-    return { moves, teleports, canTakeArtifact, canBuy, acquirable, fightable, reserveBuy, canFightGoblin: t.swords >= 2, canEndTurn: true, mustPlayCards: p.hand.length > 0, usefulSecrets, hasAction, deferred: t.deferred.map((d, i) => ({ i, title: d.title })) };
+    return { moves, teleports, canTakeArtifact, canBuy, acquirable, fightable, reserveBuy, canFightGoblin: t.swords >= 2, canEndTurn: p.hand.length === 0, mustPlayCards: p.hand.length > 0, usefulSecrets, hasAction, deferred: t.deferred.map((d, i) => ({ i, title: d.title })) };
   }
 
   // A card leaves the row or reserve for player p: devices are used at once, anything else goes to their discard pile.
@@ -1001,6 +1001,7 @@ export class Game {
         break;
       }
       case 'endTurn': {
+        if (p.hand.length) fail('Play all the cards in your hand first');
         this.finishTurn();
         break;
       }

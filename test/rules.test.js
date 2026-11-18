@@ -95,9 +95,14 @@ test('auto end: turn ends by itself when nothing is left to do', () => {
   assert.notEqual(cur(g), p, 'turn should have passed automatically');
 });
 
-test('ending the turn with cards in hand discards them', () => {
+test('the turn cannot end while cards are left in hand', () => {
   const g = setup();
   const p = cur(g);
+  assert.equal(g.legalFor(p).canEndTurn, false);
+  assert.throws(() => g.act(p.id, { type: 'endTurn' }), /Play all the cards/);
+  assert.equal(cur(g), p);
+  playAll(g);
+  assert.equal(g.legalFor(p).canEndTurn, true);
   g.act(p.id, { type: 'endTurn' });
   assert.equal(p.hand.length, 5);
   assert.equal(p.deck.length + p.discard.length + p.hand.length, 10);
@@ -251,7 +256,8 @@ test('the game ends at once when the Dungeon Deck runs out', () => {
   b.room = g.board.rooms.find((r) => r.depths).id;
   g.dungeonDeck = [];
   g.dungeonRow[0] = null;
-  g.act(cur(g).id === a.id ? a.id : b.id, { type: 'endTurn' });
+  cur(g).hand = [];
+  g.act(cur(g).id, { type: 'endTurn' });
   assert.equal(g.phase, 'ended');
   assert.equal(b.status, 'ko');
   assert.equal(b.koRescued, false, 'knocked out in the Depths: no points');
@@ -345,7 +351,7 @@ test('flooded rooms: swimming costs 1 extra boot, and staying under all turn cos
   g.act(p.id, { type: 'endTurn' });
   assert.equal(p.damage, dmg + 1);
   // next time round, a Mermaid saves the player
-  while (cur(g) !== p) g.act(cur(g).id, { type: 'endTurn' });
+  while (cur(g) !== p) { cur(g).hand = []; g.act(cur(g).id, { type: 'endTurn' }); }
   assert.ok(g.turn.noAir, 'starts the turn underwater');
   p.hand = [makeCard('mermaid')];
   g.act(p.id, { type: 'play', uid: p.hand[0].uid });

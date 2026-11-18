@@ -92,12 +92,12 @@ function botStep(entry, bot) {
   const key = `${game.turnNumber}:${bot.id}`;
   if (entry.botTurn !== key) { entry.botTurn = key; entry.botSteps = 0; }
   let action = nextAction(game, bot);
-  if (action && ++entry.botSteps > 80 && !game.pending) action = { type: 'endTurn' }; // never loop forever
+  if (action && ++entry.botSteps > 80 && !game.pending) action = bot.hand.length ? { type: 'playAll' } : { type: 'endTurn' }; // never loop forever
   if (!action) return false;
   try { game.act(bot.id, action); }
   catch (e) {
     console.warn(`bot ${bot.name} tried ${JSON.stringify(action)}: ${e.message}`);
-    try { if (game.pending?.pid === bot.id) game.act(bot.id, { type: 'resolve', value: game.pending.options[0].value }); else game.act(bot.id, { type: 'endTurn' }); }
+    try { if (game.pending?.pid === bot.id) game.act(bot.id, { type: 'resolve', value: game.pending.options[0].value }); else if (bot.hand.length) game.act(bot.id, { type: 'playAll' }); else game.act(bot.id, { type: 'endTurn' }); }
     catch (e2) { console.error('bot recovery failed', e2); return false; }
   }
   return true;

@@ -940,7 +940,7 @@ function renderMe() {
     if (L?.canTakeArtifact) a += `<button id="takeArt" class="primary">Take Artifact (${state.rooms[p.room].artifact})</button>`;
     if (t.teleports > 0 && p.status === 'in') a += `<button id="tpMode" ${teleportMode ? 'class="primary"' : ''}>${teleportMode ? 'Cancel teleport' : `Teleport (${t.teleports})`}</button>`;
     for (const d of L?.deferred || []) a += `<button class="resume" data-resume="${d.i}" title="Return to this postponed choice">↩ ${esc(d.title)}</button>`;
-    a += `<button id="endTurn" class="${!p.hand.length && !L?.hasAction ? 'primary' : ''}">End turn${p.hand.length ? ` (${p.hand.length} unplayed)` : ''}</button>`;
+    a += `<button id="endTurn" class="${!p.hand.length && !L?.hasAction ? 'primary' : ''}" ${p.hand.length ? `disabled title="Play every card in your hand before ending your turn"` : ''}>End turn${p.hand.length ? ` (play ${p.hand.length} more)` : ''}</button>`;
   } else if (!mine && state.phase === 'playing' && cur && cur.id !== me) {
     a += `<button id="viewToggle">${watching ? '✋ Show my hand' : `👁 Watch ${esc(cur.name)}`}</button>`;
   }
@@ -954,8 +954,9 @@ function renderMe() {
   if ($('showResults')) $('showResults').onclick = () => { resultsDismissed = false; render(); };
   if ($('leaveEnded')) $('leaveEnded').onclick = leaveGame;
   if ($('endTurn')) $('endTurn').onclick = async () => {
-    const unplayed = p.hand.length, postponed = (state.legal?.deferred || []).length;
-    if ((unplayed || postponed) && !await askConfirm(`End your turn now?${unplayed ? ` ${unplayed} card${unplayed > 1 ? 's' : ''} in hand will be discarded unplayed.` : ''}${postponed ? ' Postponed choices will lapse.' : ''}`, { ok: 'End turn' })) return;
+    if (p.hand.length) return;
+    const postponed = (state.legal?.deferred || []).length;
+    if (postponed && !await askConfirm('End your turn now? Postponed choices will lapse.', { ok: 'End turn' })) return;
     act({ type: 'endTurn' });
   };
   const who = watching ? `${esc(cur.name)}'s` : 'Your';

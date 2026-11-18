@@ -141,6 +141,13 @@ g[data-mv]:hover .room, g[data-tp]:hover .room { stroke:#fff; }
 .cart-rail { stroke:#c9ccd2; stroke-width:2.2; stroke-linecap:butt; }
 .tlabel { font-size:15px; text-anchor:middle; pointer-events:none; fill:#f1e6cc; }
 .tlabel-bg { fill:#0d0a10; stroke:#8a7256; stroke-width:1.5; }
+/* a hazard label is outlined in its tunnel's colour (the last listed wins, as for the tunnel line) */
+.tlabel-bg.footprints, .tlabel-bg.monsters, .tlabel-bg.locked, .tlabel-bg.swim, .tlabel-bg.cart { stroke-width:2.6; }
+.tlabel-bg.footprints { stroke:#5ec8e8; }
+.tlabel-bg.swim { stroke:#2fc4d8; }
+.tlabel-bg.locked { stroke:#ffd84d; }
+.tlabel-bg.monsters { stroke:#ff5a48; }
+.tlabel-bg.cart { stroke:#c9ccd2; }
 #board marker path { fill:#e9a93c; }
 /* Darkness: rooms never seen are dark tiles, remembered ones dimmed, unexplored tunnels faint */
 .room.unknown { fill:#0a080c; stroke:#3b3240; stroke-dasharray:6 5; }
@@ -936,3 +943,4 @@ html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); bor
 @media (prefers-reduced-motion:reduce) { .tunnel.swim { animation:none !important; } }
 .tut-k svg { width:15px; height:15px; vertical-align:-3px; }
 .ic-inline { width:16px; height:16px; vertical-align:-3px; }
+.tunnel.stub { stroke-dasharray:none; animation:none; }

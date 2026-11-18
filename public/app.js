@@ -626,7 +626,7 @@ function renderBoard() {
       const len = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1, nx = (-(p2.y - p1.y) / len) * 4, ny = ((p2.x - p1.x) / len) * 4;
       const ln = (o, cls) => `<line x1="${p1.x + nx * o}" y1="${p1.y + ny * o}" x2="${p2.x + nx * o}" y2="${p2.y + ny * o}" class="${cls}"/>`;
       s += `<g class="cart-track"><title>Mine cart track: 1 Boot, makes 2 Clank! (${esc(a.name)} ↔ ${esc(c.name)})</title>${ln(0, 'cart-bed')}${ln(0, 'cart-ties')}${ln(-1, 'cart-rail')}${ln(1, 'cart-rail')}</g>`;
-      labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons: ['🛤'], w: 30 });
+      labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons: ['🛤'], w: 30, cls: 'cart' });
       continue;
     }
     const swim = !t.shortcut && a.flooded && c.flooded; // Flooded rooms: swimming costs 1 extra Boot
@@ -644,7 +644,8 @@ function renderBoard() {
     }
     const p1 = edgePoint(a, c), p2 = edgePoint(c, a);
     s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}${swim ? ' swim' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
-    if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length + (icons.includes('foot') ? 6 : 0) });
+    // the label's border takes the tunnel's colour: between rooms that nearly touch, the label is all you see of the tunnel
+    if (icons.length) labels.push({ x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2, icons, w: 12 + 18 * icons.length + (icons.includes('foot') ? 6 : 0), cls: t.unknown ? '' : cls.replace('tunnel', ''), dir: { x: p2.x - p1.x, y: p2.y - p1.y } });
   }
   for (const r of b.rooms) {
     const rs = state.rooms[r.id] || { minorSecrets: [] }; // Darkness: a room never seen has no tokens to show
@@ -689,7 +690,14 @@ function renderBoard() {
   }
   // hazard labels last so they sit on top of everything
   for (const l of labels) {
-    s += `<rect x="${l.x - l.w / 2}" y="${l.y - 12}" width="${l.w}" height="24" rx="7" class="tlabel-bg"/>`;
+    // rooms that nearly touch: the label hides the whole tunnel, so stubs of it poke out either side
+    const len = l.dir ? Math.hypot(l.dir.x, l.dir.y) : Infinity;
+    if (len < l.w + 16) {
+      const ux = l.dir.x / (len || 1), uy = l.dir.y / (len || 1);
+      const reach = Math.abs(ux) * (l.w / 2) + Math.abs(uy) * 12 + 9; // from the centre to just past the label's edge
+      s += `<line x1="${l.x - ux * reach}" y1="${l.y - uy * reach}" x2="${l.x + ux * reach}" y2="${l.y + uy * reach}" class="tunnel-bg"/><line x1="${l.x - ux * reach}" y1="${l.y - uy * reach}" x2="${l.x + ux * reach}" y2="${l.y + uy * reach}" class="tunnel ${l.cls || ''} stub"/>`;
+    }
+    s += `<rect x="${l.x - l.w / 2}" y="${l.y - 12}" width="${l.w}" height="24" rx="7" class="tlabel-bg ${l.cls || ''}"/>`;
     l.icons.forEach((ic, i) => {
       const cx = l.x + (i - (l.icons.length - 1) / 2) * 18;
       s += ic === 'swords' || ic === 'foot' ? (ic === 'foot' ? `<use href="#ic-foot" x="${cx - 11.5}" y="${l.y - 11.5}" width="23" height="23"/>` : `<use href="#ic-swords" x="${cx - 9}" y="${l.y - 9}" width="18" height="18"/>`) : `<text x="${cx}" y="${l.y + 5}" class="tlabel">${ic}</text>`;

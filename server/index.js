@@ -11,7 +11,7 @@ import { listDecks, getDeck, saveDeck, deleteDeck } from './decks-store.js';
 import { DeckError } from './game/cards/decks.js';
 import { startTutorial } from './game/tutorial.js';
 
-const BOT_DELAY = Number(process.env.BOT_DELAY || 1700); // ms between bot actions, so people can follow along
+const BOT_DELAY = Number(process.env.BOT_DELAY || 850); // ms between bot actions, so people can follow along
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';

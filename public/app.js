@@ -226,8 +226,8 @@ const RES_ICON = {
   res.addEventListener('focusin', (e) => { const p = e.target.closest('.res'); if (p) show(p); });
   res.addEventListener('focusout', hide);
 }
-// Footprints tunnels (+1 Boot): the Boots pill's boot with a gold plus
-const FOOT_ICON_INNER = `<g transform="translate(-1 1) scale(.9)">${RES_ICON.boots.replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g><circle cx="18.2" cy="6.2" r="5.4" fill="#e3a83a" stroke="#0d0a10" stroke-width="1.1"/><path d="M15.4 6.2h5.6M18.2 3.4v5.6" stroke="#1a1008" stroke-width="1.8" stroke-linecap="round"/>`;
+// Footprints tunnels (+1 Boot): two bootprints
+const FOOT_ICON_INNER = '<g fill="#e9b47a" stroke="#0d0a10" stroke-width="1.1"><g transform="rotate(-10 7 15)"><ellipse cx="7" cy="11" rx="3.4" ry="4.6"/><ellipse cx="7" cy="19.4" rx="2.8" ry="2.5"/></g><g transform="rotate(10 17 9)"><ellipse cx="17" cy="5.4" rx="3.4" ry="4.4"/><ellipse cx="17" cy="13.6" rx="2.8" ry="2.5"/></g></g>';
 const FOOT_ICON = `<svg class="ic-inline" viewBox="0 0 24 24" aria-label="footprints (+1 Boot)">${FOOT_ICON_INNER}</svg>`;
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];

@@ -230,6 +230,24 @@ button.piles { font-family:var(--body); font-size:12.5px; font-weight:normal; le
 .res b { font-family:var(--display); font-size:21px; font-weight:700; line-height:1; }
 .res small { font-family:var(--caps); font-size:9px; letter-spacing:.6px; color:var(--muted); text-transform:uppercase; }
 .res.zero { opacity:.5; }
+.res { position:relative; cursor:help; }
+.res-ic { width:24px; height:24px; display:grid; place-items:center; flex:none; }
+.res-ic svg { width:24px; height:24px; display:block; filter:drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+.res.zero .res-ic svg { filter:grayscale(.7) drop-shadow(0 1px 1px rgba(0,0,0,.6)); }
+.res.low b { color:#ff8a7a; }
+.res-sep { width:1px; align-self:stretch; margin:4px 4px; background:linear-gradient(transparent, #6b4a2b, transparent); }
+/* hover / focus tooltip: what it does and whether it lasts. The text sits in .res-tip; app.js shows it
+   in #resTip, fixed to the page, because the panel around the pills clips anything sticking out. */
+.res-tip { display:none; }
+#resTip { position:fixed; z-index:70; width:250px; padding:9px 11px; border-radius:7px; pointer-events:none;
+  background:linear-gradient(var(--stone-1, #2c2633), var(--stone-2, #1f1a26)); color:var(--text); border:1px solid #6b5a3e; box-shadow:0 10px 30px rgba(0,0,0,.6);
+  font-family:var(--body); font-size:13.5px; line-height:1.35; opacity:0; transform:translateY(4px); transition:opacity .12s, transform .12s; }
+#resTip.on { opacity:1; transform:none; }
+#resTip b { display:block; font-family:var(--caps); font-size:12px; letter-spacing:.5px; color:var(--gold); margin-bottom:3px; }
+#resTip em { display:block; font-style:normal; font-family:var(--caps); font-size:10.5px; letter-spacing:.4px; color:var(--muted); margin-top:5px; text-transform:uppercase; }
+#resTip b + em { margin:0 0 4px; }
+#resTip::after { content:""; position:absolute; left:var(--arrow, 20px); top:100%; border:6px solid transparent; border-top-color:#6b5a3e; }
+
 #actions { display:flex; gap:8px; flex-wrap:wrap; }
 #meBottom { display:flex; gap:18px; min-height:0; }
 .zone { display:flex; flex-direction:column; gap:4px; min-width:0; }
@@ -916,3 +934,4 @@ html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); bor
 .tunnel.swim:not(.footprints):not(.monsters):not(.locked) { stroke:#c8f6fa; stroke-width:3.5; stroke-dasharray:2 11; animation:swimFlow 1.8s linear infinite; }
 @keyframes swimFlow { to { stroke-dashoffset:-26; } }
 @media (prefers-reduced-motion:reduce) { .tunnel.swim { animation:none !important; } }
+.tut-k svg { width:15px; height:15px; vertical-align:-3px; }

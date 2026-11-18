@@ -191,6 +191,41 @@ async function refreshOpenGames() {
 setInterval(() => { if (!state) refreshOpenGames(); }, 4000);
 
 // ---------- helpers ----------
+// Resource icons (inline SVG, so they sit centred whatever the platform's emoji font)
+const RES_ICON = {
+  skill: '<svg viewBox="0 0 24 24"><path d="M12 2.5 20 9l-8 12.5L4 9z" fill="#4f9ae8" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"/><path d="M4 9h16M12 2.5 9 9l3 12.5L15 9z" fill="none" stroke="#bfe0ff" stroke-width=".9" stroke-linejoin="round" opacity=".8"/></svg>',
+  swords: '<svg viewBox="0 0 24 24"><g id="resSword"><path d="M3 3l3.2 1 10 10-2.2 2.2-10-10z" fill="#e9eef5" stroke="#0d0a10" stroke-width=".8" stroke-linejoin="round"/><path d="M11.6 17.8l6.2-6.2" stroke="#e3a83a" stroke-width="2.2" stroke-linecap="round"/><path d="M16 16l3.6 3.6" stroke="#9a6236" stroke-width="2.4" stroke-linecap="round"/></g><use href="#resSword" transform="translate(24 0) scale(-1 1)"/></svg>',
+  boots: '<svg viewBox="0 0 24 24"><path d="M7 2.5h7l-.6 9.5 6.2 3.2c1 .5 1.4 1.4 1.4 2.4V20H3.6v-3.4c0-1.1.9-2 2-2H6.3z" fill="#b8743c" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"/><path d="M3.6 20h17v1.6H3.6z" fill="#5a3418" stroke="#0d0a10" stroke-width="1"/><path d="M7.4 6h6.2" stroke="#e7b077" stroke-width="1.3"/></svg>',
+  gold: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5" fill="#e9b53c" stroke="#0d0a10" stroke-width="1.2"/><circle cx="12" cy="12" r="6.6" fill="none" stroke="#a8721c" stroke-width="1.3"/><path d="M8.6 8.4a5 5 0 0 1 4.4-1.8" stroke="#fff3c4" stroke-width="1.5" stroke-linecap="round" fill="none"/></svg>',
+  teleport: '<svg viewBox="0 0 24 24"><path d="M12 12.2a1.5 1.5 0 1 1 1.6-1.9 3.3 3.3 0 1 1-4.7 3.8 5.2 5.2 0 1 1 9.4-4.6A7.2 7.2 0 1 1 5.2 15" fill="none" stroke="#5fd6e6" stroke-width="2" stroke-linecap="round"/><circle cx="19.4" cy="4.6" r="1.3" fill="#c9f6fb"/><circle cx="4.4" cy="6" r=".9" fill="#c9f6fb"/></svg>',
+  health: '<svg viewBox="0 0 24 24"><path d="M12 21s-8.5-5.2-8.5-11A4.8 4.8 0 0 1 12 6.6 4.8 4.8 0 0 1 20.5 10c0 5.8-8.5 11-8.5 11z" fill="#d8443a" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"/><path d="M6.6 9.2a2.4 2.4 0 0 1 2.2-1.9" stroke="#ffb3a8" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg>',
+  clank: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" fill="#c85a2e" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"/><path d="M4 7.5 12 12l8-4.5M12 12v9" fill="none" stroke="#f3a07a" stroke-width="1"/></svg>',
+  crystal: '<svg viewBox="0 0 24 24"><path d="M8 3h8l4 6-8 12L4 9z" fill="#49b3d8" stroke="#0d0a10" stroke-width="1.2" stroke-linejoin="round"/><path d="M4 9h16M8 3l4 18 4-18" fill="none" stroke="#c9eefc" stroke-width=".9"/></svg>',
+};
+// Resource pills: their tooltip, floated above the pill (the panel around them clips overflow)
+{
+  const tip = document.createElement('div');
+  tip.id = 'resTip'; tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  let timer = null;
+  const show = (pill) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      tip.innerHTML = pill.querySelector('.res-tip')?.innerHTML || '';
+      const r = pill.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      const x = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+      tip.style.left = `${x}px`; tip.style.top = `${Math.max(8, r.top - h - 10)}px`;
+      tip.style.setProperty('--arrow', `${Math.max(10, Math.min(w - 22, r.left + r.width / 2 - x - 6))}px`);
+      tip.classList.add('on');
+    }, 150);
+  };
+  const hide = () => { clearTimeout(timer); tip.classList.remove('on'); };
+  const res = document.getElementById('resources');
+  res.addEventListener('mouseover', (e) => { const p = e.target.closest('.res'); if (p) show(p); });
+  res.addEventListener('mouseleave', hide);
+  res.addEventListener('focusin', (e) => { const p = e.target.closest('.res'); if (p) show(p); });
+  res.addEventListener('focusout', hide);
+}
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];
 const room = (id) => (state?.board?.rooms || []).find((r) => r.id === id) || { id, name: id };
@@ -865,10 +900,18 @@ function renderMe() {
   $('me').classList.toggle('spectating', !!watching);
   $('me').style.setProperty('--who', COLOR[v.color]);
   const res = (mine || watching) && t ? t : { skill: 0, swords: 0, boots: 0, teleports: 0 };
-  $('resources').innerHTML = [['Skill', res.skill, '🧠'], ['Swords', res.swords, '⚔'], ['Boots', res.boots, '👢'], ['Gold', v.gold, '🪙'], ['Teleport', res.teleports || 0, '✨'], ['Health', 10 - v.damage, '♥']]
-    .map(([n, val, ic]) => `<div class="res ${val === 0 && n !== 'Health' ? 'zero' : ''}" title="${n}">${ic} <b>${val}</b><small>${n}</small></div>`).join('')
-    + ((mine || watching) && t?.negativeClank ? `<div class="res" title="Negative Clank! available"><b>-${t.negativeClank}</b><small>clank</small></div>` : '')
-    + ((mine || watching) && t?.enteredCrystalCave && !t.flags.ignoreCrystalCaves ? `<div class="res" title="Entered a Crystal Cave">💎<small>exhausted</small></div>` : '');
+  // what you have this turn (gone when it ends), then what you keep: a divider between the two
+  const pill = (key, val, name, tip, extra = '') => `<div class="res res-${key} ${val === 0 ? 'zero' : ''} ${extra}" tabindex="0" aria-label="${name} ${val}. ${esc(tip.replace(/<[^>]+>/g, ''))}"><span class="res-ic">${RES_ICON[key]}</span><b>${val}</b><small>${name}</small><span class="res-tip" role="tooltip"><b>${name}</b>${tip}</span></div>`;
+  const TURN = '<em>Resets to 0 when your turn ends.</em>';
+  $('resources').innerHTML = pill('skill', res.skill, 'Skill', `Buy cards from the Dungeon Row and the Reserve. ${TURN}`)
+    + pill('swords', res.swords, 'Swords', `Fight monsters in the Dungeon Row, and get past monsters in tunnels unhurt (1 Sword each). ${TURN}`)
+    + pill('boots', res.boots, 'Boots', `Move through tunnels: 1 Boot each, 1 more for footprints 👣 or a swim 🌊. ${TURN}`)
+    + ((res.teleports || 0) ? pill('teleport', res.teleports, 'Teleport', `Jump to a room next to yours, ignoring what is in the tunnel. ${TURN}`) : '')
+    + ((mine || watching) && t?.negativeClank ? pill('clank', -t.negativeClank, 'Clank!', `Cancels Clank! you would make later this turn. ${TURN}`) : '')
+    + ((mine || watching) && t?.enteredCrystalCave && !t.flags.ignoreCrystalCaves ? pill('crystal', '✕', 'Exhausted', 'You entered a Crystal Cave, so you cannot move again this turn.') : '')
+    + '<span class="res-sep" aria-hidden="true"></span>'
+    + pill('gold', v.gold, 'Gold', '<em>Kept all game.</em> Spend 7 at a Market for a Master Key, Backpack or Crown. Each Gold you hold is 1 point at the end.')
+    + pill('health', 10 - v.damage, 'Health', `<em>Kept all game.</em> Each damage takes 1 away. At 0 you are knocked out. Fountains, potions and some cards heal.`, v.damage >= 7 ? 'low' : '');
   let a = '';
   if (mine && !state.pending) {
     const L = state.legal;

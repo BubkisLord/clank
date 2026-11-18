@@ -533,8 +533,6 @@ function renderBoard() {
       <use href="#ic-sword1" transform="translate(24 0) scale(-1 1)"/></symbol>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3d4ad"/></marker>
   </defs>
-  <image href="assets/tiles/tile-room.jpg" x="-20" y="-20" width="${G.width + 40}" height="${G.depthsY + 40}" preserveAspectRatio="xMidYMid slice" opacity=".16"/>
-  <image href="assets/tiles/tile-depths.jpg" x="-20" y="${G.depthsY}" width="${G.width + 40}" height="${G.height - G.depthsY + 40}" preserveAspectRatio="xMidYMid slice" opacity=".22"/>
   <rect x="0" y="${G.depthsY - 2}" width="${G.width}" height="4" fill="#0d0a10"/><rect x="0" y="${G.depthsY + 2}" width="${G.width}" height="1" fill="#6a5a46" opacity=".6"/>
   <text x="22" y="${G.depthsY + 32}" class="depths-label">✦ THE DEPTHS ✦</text>`;
   const labels = [];

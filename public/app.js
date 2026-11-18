@@ -226,6 +226,9 @@ const RES_ICON = {
   res.addEventListener('focusin', (e) => { const p = e.target.closest('.res'); if (p) show(p); });
   res.addEventListener('focusout', hide);
 }
+// Footprints tunnels (+1 Boot): the Boots boot, lightened to stand out on the dark map labels, with a gold plus
+const FOOT_ICON_INNER = `<g transform="translate(-1 1) scale(.9)">${RES_ICON.boots.replace(/^<svg[^>]*>|<\/svg>$/g, '').replace('#a8642e', '#d08c4e').replace('#6e3d1c', '#9a5d2e')}</g><circle cx="18.2" cy="6.2" r="5.4" fill="#e3a83a" stroke="#0d0a10" stroke-width="1.1"/><path d="M15.4 6.2h5.6M18.2 3.4v5.6" stroke="#1a1008" stroke-width="1.8" stroke-linecap="round"/>`;
+const FOOT_ICON = `<svg class="ic-inline" viewBox="0 0 24 24" aria-label="footprints (+1 Boot)">${FOOT_ICON_INNER}</svg>`;
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];
 const room = (id) => (state?.board?.rooms || []).find((r) => r.id === id) || { id, name: id };
@@ -603,6 +606,7 @@ function renderBoard() {
       <line x1="15.6" y1="15.6" x2="19.4" y2="19.4" stroke="#a8673a" stroke-width="2.2" stroke-linecap="round"/>
       <circle cx="20.5" cy="20.5" r="1.4" fill="#f0b04a"/></g>
       <use href="#ic-sword1" transform="translate(24 0) scale(-1 1)"/></symbol>
+    <symbol id="ic-foot" viewBox="0 0 24 24">${FOOT_ICON_INNER}</symbol>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3d4ad"/></marker>
   </defs>
   <rect x="0" y="${G.depthsY - 2}" width="${G.width}" height="4" fill="#0d0a10"/><rect x="0" y="${G.depthsY + 2}" width="${G.width}" height="1" fill="#6a5a46" opacity=".6"/>
@@ -627,8 +631,8 @@ function renderBoard() {
     }
     const swim = !t.shortcut && a.flooded && c.flooded; // Flooded rooms: swimming costs 1 extra Boot
     const cls = ['tunnel', t.locked ? 'locked' : '', t.boots ? 'footprints' : '', t.monsters ? 'monsters' : '', t.shortcut ? 'shortcut' : '', swim ? 'swim' : ''].join(' ');
-    const label = [t.locked ? '🔒' : '', t.boots ? '👣' : '', t.monsters ? '⚔'.repeat(t.monsters) : '', swim ? ' — underwater: swimming costs 1 extra Boot' : ''].join('');
-    const icons = [t.locked ? '🔒' : null, t.boots ? '👣' : null, ...Array(t.monsters || 0).fill('swords'), swim ? '🌊' : null].filter(Boolean);
+    const label = [t.locked ? '🔒' : '', t.boots ? ' footprints (+1 Boot)' : '', t.monsters ? '⚔'.repeat(t.monsters) : '', swim ? ' — underwater: swimming costs 1 extra Boot' : ''].join('');
+    const icons = [t.locked ? '🔒' : null, t.boots ? 'foot' : null, ...Array(t.monsters || 0).fill('swords'), swim ? '🌊' : null].filter(Boolean);
     if (t.shortcut) {
       // routed along the side of the map so it never runs under other rooms
       const laneX = t.shortcut === 'left' ? 28 : G.width - 28;
@@ -688,7 +692,7 @@ function renderBoard() {
     s += `<rect x="${l.x - l.w / 2}" y="${l.y - 12}" width="${l.w}" height="24" rx="7" class="tlabel-bg"/>`;
     l.icons.forEach((ic, i) => {
       const cx = l.x + (i - (l.icons.length - 1) / 2) * 18;
-      s += ic === 'swords' ? `<use href="#ic-swords" x="${cx - 8}" y="${l.y - 8}" width="16" height="16"/>` : `<text x="${cx}" y="${l.y + 5}" class="tlabel">${ic}</text>`;
+      s += ic === 'swords' || ic === 'foot' ? `<use href="#ic-${ic === 'foot' ? 'foot' : 'swords'}" x="${cx - 9}" y="${l.y - 9}" width="18" height="18"/>` : `<text x="${cx}" y="${l.y + 5}" class="tlabel">${ic}</text>`;
     });
   }
   svg.innerHTML = s;
@@ -905,7 +909,7 @@ function renderMe() {
   const TURN = '<em>Resets to 0 when your turn ends.</em>';
   $('resources').innerHTML = pill('skill', res.skill, 'Skill', `Buy cards from the Dungeon Row and the Reserve. ${TURN}`)
     + pill('swords', res.swords, 'Swords', `Fight monsters in the Dungeon Row, and get past monsters in tunnels unhurt (1 Sword each). ${TURN}`)
-    + pill('boots', res.boots, 'Boots', `Move through tunnels: 1 Boot each, 1 more for footprints 👣 or a swim 🌊. ${TURN}`)
+    + pill('boots', res.boots, 'Boots', `Move through tunnels: 1 Boot each, 1 more for footprints ${FOOT_ICON} or a swim 🌊. ${TURN}`)
     + ((res.teleports || 0) ? pill('teleport', res.teleports, 'Teleport', `Jump to a room next to yours, ignoring what is in the tunnel. ${TURN}`) : '')
     + ((mine || watching) && t?.negativeClank ? pill('clank', -t.negativeClank, 'Clank!', `Cancels Clank! you would make later this turn. ${TURN}`) : '')
     + ((mine || watching) && t?.enteredCrystalCave && !t.flags.ignoreCrystalCaves ? pill('crystal', '✕', 'Exhausted', 'You entered a Crystal Cave, so you cannot move again this turn.') : '')

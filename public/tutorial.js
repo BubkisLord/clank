@@ -53,7 +53,7 @@
       start: (c) => { c.cards = owned(P()); },
       done: (c) => owned(P()) > c.cards || !myTurn() || !canBuy() },
     { id: 'move', target: () => ['[data-mv]'], tab: 'map', title: 'Into the dungeon', hint: 'Click a glowing room to move there',
-      text: 'Now spend your Boot: click a glowing room to sneak in. Footprints 👣 on a tunnel cost an extra Boot. Red tunnels hide monsters that hurt you unless you have Swords.',
+      text: () => `Now spend your Boot: click a glowing room to sneak in. Footprints ${FOOT_ICON} on a tunnel cost an extra Boot. Red tunnels hide monsters that hurt you unless you have Swords.`,
       done: () => P().room !== 'start' || !myTurn() || !okMoves().length },
     { id: 'end', target: '#endTurn', title: 'Ending your turn', hint: 'Press End turn when you are done', skip: () => !myTurn(),
       text: 'When you have nothing left to do, your turn ends on its own. You can also press <b>End turn</b>. Any cards you have not played are discarded, and you draw a new hand of 5.',

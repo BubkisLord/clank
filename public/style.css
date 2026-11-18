@@ -133,6 +133,10 @@ g[data-mv]:hover .room, g[data-tp]:hover .room { stroke:#fff; }
 .tunnel-collapsed .rubble-line { stroke:#5a4e44; stroke-width:5; stroke-dasharray:3 9; stroke-linecap:round; opacity:.75; }
 .tunnel-collapsed .rubble-bg { fill:#1a1410; stroke:#6a5a46; stroke-width:2; }
 .tunnel-collapsed .rubble-x { stroke:#a8957c; stroke-width:3.5; stroke-linecap:round; }
+/* mine cart track: steel rails on wooden ties */
+.cart-bed { stroke:#120d0a; stroke-width:15; stroke-linecap:butt; }
+.cart-ties { stroke:#8a5a2e; stroke-width:12; stroke-dasharray:3 7; stroke-linecap:butt; }
+.cart-rail { stroke:#c9ccd2; stroke-width:2.2; stroke-linecap:butt; }
 .tlabel { font-size:15px; text-anchor:middle; pointer-events:none; fill:#f1e6cc; }
 .tlabel-bg { fill:#0d0a10; stroke:#8a7256; stroke-width:1.5; }
 #board marker path { fill:#e9a93c; }

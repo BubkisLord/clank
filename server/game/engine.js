@@ -1,7 +1,7 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
 import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, publicRules } from './board.js';
+import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, MASTERY_POINTS, MARKET_PRICE, ARTIFACTS, generateBoard, floodBoard, collapseTunnel, addMineCarts, CART_CLANK, publicRules } from './board.js';
 import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
 import { BASE_DECK, DECK_SETTINGS, MODIFIERS, cleanSettings, registerDeck } from './cards/decks.js';
@@ -150,6 +150,11 @@ export class Game {
       this.log(`Dragon Presence (${this.dragonSense.label}): the dragon lies in ${nest.name}. It hunts the Depths by sound — every Clank! you make down there tells it where to look.`);
     }
     if (this.options.modifiers.flooding) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
+    if (this.options.modifiers.mineCarts) {
+      this.board = addMineCarts(this.board);
+      const tracks = this.board.tunnels.filter(([, , o]) => o?.cart).map(([a, b]) => `${this.board.room(a).name} ↔ ${this.board.room(b).name}`);
+      this.log(tracks.length ? `Old mine cart tracks run through the dungeon (${tracks.join(', ')}). A ride costs 1 Boot whatever lies between, but the rattle makes ${CART_CLANK} Clank!.` : 'No mine cart tracks could be laid in this dungeon.');
+    }
     this.dungeonDeck = buildDungeonDeck(list);
     this.deckCounts = {}; // how many of each card the dungeon deck started with (public: it is the deck list)
     for (const x of list) this.deckCounts[x.id] = (this.deckCounts[x.id] || 0) + x.qty;
@@ -679,11 +684,11 @@ export class Game {
     return false;
   }
 
-  enterRoom(p, rid) {
+  enterRoom(p, rid, how = 'moves to') {
     const t = this.turn;
     p.room = rid;
     const r = this.board.room(rid);
-    this.log(`${p.name} moves to ${r.name}`);
+    this.log(`${p.name} ${how} ${r.name}`);
     if (r.start) return this.escape(p);
     if (t?.noAir && !r.flooded) { t.noAir = false; this.log(`${p.name} comes up for air`); }
     if (r.crystal && !t.flags.ignoreCrystalCaves) { t.enteredCrystalCave = true; this.log(`${p.name} is exhausted by the Crystal Cave`); }
@@ -694,7 +699,9 @@ export class Game {
   }
 
   // Sunken Treasures: swimming from one flooded room to another costs 2 boots.
+  // Mine carts: a ride always costs 1 boot, whatever the rooms or the track.
   moveCost(from, tn) {
+    if (tn.cart) return 1;
     const base = tn.boots || 1;
     return this.board.room(from)?.flooded && this.board.room(tn.to)?.flooded ? Math.max(2, base) : base;
   }
@@ -708,7 +715,7 @@ export class Game {
     const inDungeon = p.status === 'in';
     for (const tn of inDungeon ? this.board.tunnelsFrom(p.room) : []) {
       const cost = this.moveCost(p.room, tn);
-      const monsters = t.flags.ignoreMonsterTunnels ? 0 : (tn.monsters || 0);
+      const monsters = t.flags.ignoreMonsterTunnels || tn.cart ? 0 : (tn.monsters || 0);
       const swordsUsed = Math.min(t.swords, monsters);
       const dmg = monsters - swordsUsed;
       let reason = null;
@@ -717,7 +724,7 @@ export class Game {
       else if (t.boots < cost) reason = `Need ${cost} boots`;
       else if (tn.locked && !p.items.masterKey) reason = 'Locked (Master Key needed)';
       else if (dmg > 0 && (p.supply < dmg || p.damage + dmg >= HEALTH_MAX)) reason = 'Too dangerous';
-      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ok: !reason, reason, via: 'move' });
+      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.cart ? { cart: true, clank: CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
     }
     const teleports = t.teleports > 0 && inDungeon ? this.board.connectedRooms(p.room).filter((r) => r !== 'start' || p.artifacts.length > 0) : [];
     const rs = this.rooms[p.room];
@@ -836,6 +843,11 @@ export class Game {
         t.boots -= m.cost;
         t.swords -= swordsUsed;
         if (dmg > 0) { p.supply -= dmg; this.dealDamage(p, dmg, 'monster tunnel'); }
+        if (m.cart) { // the rattle is heard where the cart arrives (Dragon Presence listens in the Depths)
+          this.enterRoom(p, a.to, 'rides a mine cart to');
+          this.addClank(p, CART_CLANK);
+          break;
+        }
         this.enterRoom(p, a.to);
         break;
       }

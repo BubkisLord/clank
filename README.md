@@ -67,10 +67,20 @@ Every game uses a freshly generated dungeon and turns end automatically.
   a locked passage joining a deep room directly to the surface.
 - **Turns** end automatically once all cards are played and no action remains (nothing
   affordable, nowhere to go, nothing useful to use).
-- **Deck**: which cards stock the dungeon. Each deck also carries **deck settings** (edited in the
-  Workshop) that shape the game: *Flooded rooms* floods about a third of the Depths, as in
-  Sunken Treasures; *Dragon Presence Default* switches Dragon Presence on when the deck is
-  picked (the host can still turn it off).
+- **Modifiers** (the panel beside the lobby; the host ticks any mix):
+  - *Cave-ins*: every dragon attack brings down a tunnel between two Depths rooms. A tunnel only
+    collapses if every room can still reach the exit and be reached from it, with or without a
+    Master Key. Mine cart rails never collapse. Collapses are public, even in Darkness.
+  - *Flooded rooms*: about a third of the Depths floods (Sunken Treasures); swimming between flooded
+    rooms costs 2 Boots, and starting a turn underwater means reaching a dry room or taking 1 damage.
+  - *Mine carts*: two or three cart tracks link rooms at least three tunnels apart (usually one from
+    the surface into the Depths). A ride costs 1 Boot whatever the hazards and makes 2 Clank!.
+  - *Darkness*: in the Depths you see your own room and the rooms next to it; rooms you have seen
+    show what they held when you last saw them, the rest are blank. Bots only chase artifacts they
+    have seen and explore for the rest (they still route by the true tunnel hazards).
+- **Deck**: which cards stock the dungeon. A deck's settings (edited in the Workshop) say which
+  modifiers start ticked and whether Dragon Presence starts on when the deck is picked; the host can
+  still change them.
 
 Players may end a turn early (unplayed cards are discarded) and may postpone a card's choice
 dialog ("Decide later") to play other cards first; postponed choices lapse at end of turn.

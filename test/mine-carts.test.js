@@ -181,3 +181,18 @@ test('bot games with mine carts finish with legal actions only, and bots ride th
   }
   assert.ok(rides > 0, 'bots never rode a cart');
 });
+
+test('cart tracks favour longer rides: a good share skip four or more tunnels', () => {
+  let far = 0, total = 0;
+  for (let i = 0; i < 200; i++) {
+    const b = addMineCarts(generateBoard(5000 + i), makeRng(9000 + i));
+    const adj = {};
+    for (const [x, y, o] of b.tunnels) { if (o?.cart) continue; (adj[x] ||= []).push(y); (adj[y] ||= []).push(x); }
+    for (const [a, c] of carts(b)) {
+      const d = { [a]: 0 }, q = [a];
+      while (q.length) { const u = q.shift(); for (const v of adj[u] || []) if (d[v] == null) { d[v] = d[u] + 1; q.push(v); } }
+      total++; if (d[c] >= 4) far++;
+    }
+  }
+  assert.ok(far / total >= 0.2, `only ${far}/${total} tracks skip 4+ tunnels`);
+});

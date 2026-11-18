@@ -346,8 +346,8 @@ export function collapseTunnel(board, rnd = rand) {
 // A track is an ordinary tunnel tuple [a, b, { cart: true }]. Returns a new Board.
 // Rules: ends at least 3 tunnels apart and not already linked, never the entrance or the locked
 // Vault pocket, ends never shared between tracks, the line never runs through another room's box or
-// over another track, and at least one track joins the surface to the Depths. Lines that cross fewer
-// tunnels win. When no pair fits, the board gets fewer tracks.
+// over another track, and at least one track joins the surface to the Depths. Longer rides win,
+// then lines that cross fewer tunnels and keep clear of rooms. When no pair fits, the board gets fewer tracks.
 export const CART_CLANK = 2;
 export function addMineCarts(board, rnd = rand) {
   const G = board.geometry || RANDOM_GEOMETRY;
@@ -383,7 +383,7 @@ export function addMineCarts(board, rnd = rand) {
       const clear = clearance(a, b);
       if (clear == null) continue;
       const crossings = straight.filter(([x, y]) => x !== a.id && x !== b.id && y !== a.id && y !== b.id && segmentsCross(a, b, pos(x), pos(y))).length;
-      cands.push({ a, b, down: !a.depths !== !b.depths, score: crossings + (12 - clear) * 0.15 - Math.min(d[b.id], 6) * 0.25 - len / 500 + (shown < MIN_SHOWN ? 3 : 0) + rnd() * 1.5 });
+      cands.push({ a, b, down: !a.depths !== !b.depths, score: crossings * 0.6 + (12 - clear) * 0.15 - Math.min(d[b.id], 6) * 1.4 - len / 150 + (shown < MIN_SHOWN ? 3 : 0) + rnd() * 1.5 });
     }
   }
   cands.sort((x, y) => x.score - y.score);

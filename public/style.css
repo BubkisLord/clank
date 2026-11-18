@@ -943,4 +943,3 @@ html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); bor
 @media (prefers-reduced-motion:reduce) { .tunnel.swim { animation:none !important; } }
 .tut-k svg { width:15px; height:15px; vertical-align:-3px; }
 .ic-inline { width:16px; height:16px; vertical-align:-3px; }
-.tunnel.stub { stroke-dasharray:none; animation:none; }

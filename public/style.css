@@ -597,12 +597,25 @@ html.dark select, html.dark textarea { background:#18141d; border-color:var(--st
 .deck-pick select { width:100%; }
 .deck-pick b { font-family:var(--display); font-size:17px; }
 #options .deck-pick, #options .addon-pick { grid-column:2 / -1; }
-.addon-pick { display:flex; flex-wrap:wrap; gap:6px; }
-.addon-pick .addon { font-family:var(--caps); font-size:12px; letter-spacing:.5px; padding:5px 10px; border-radius:14px; border:1px solid var(--stone-line, #6b5a3e); background:transparent; color:inherit; opacity:.75; }
-.addon-pick button.addon { cursor:pointer; }
-.addon-pick button.addon::before { content:"＋ "; }
-.addon-pick .addon.on { opacity:1; background:rgba(227,168,58,.18); border-color:var(--gold); }
-.addon-pick button.addon.on::before { content:"✓ "; }
+.addon-pick { position:relative; min-width:0; }
+.addon-names { font-family:var(--display); font-size:17px; }
+.dd { position:relative; }
+.dd-btn { width:100%; display:flex; align-items:center; gap:8px; text-align:left; }
+.dd-btn::after { content:"▾"; margin-left:auto; opacity:.7; }
+.dd.open .dd-btn::after { content:"▴"; }
+.dd-sum { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.dd-n:not(:empty) { font-family:var(--caps); font-size:11px; min-width:20px; height:20px; line-height:20px; text-align:center; border-radius:10px; background:var(--gold); color:#2a1c12; }
+.dd-menu { display:none; position:absolute; z-index:20; left:0; right:0; top:calc(100% + 4px); max-height:min(360px, 60vh); overflow:auto; padding:6px; border-radius:6px;
+  background:linear-gradient(#f3e8cf, #e7d7b2); box-shadow:0 14px 40px rgba(0,0,0,.55), inset 0 0 0 1px #b99a66; }
+html.dark .dd-menu { background:var(--stone-2, #221a24); box-shadow:0 14px 40px rgba(0,0,0,.7), inset 0 0 0 1px #6b5a3e; }
+.dd.open .dd-menu { display:block; }
+.dd-item { display:flex; gap:10px; align-items:flex-start; padding:7px 8px; border-radius:4px; cursor:pointer; }
+.dd-item:hover { background:rgba(227,168,58,.14); }
+.dd-item input { margin-top:3px; }
+.dd-item span { display:flex; flex-direction:column; gap:1px; }
+.dd-item b { font-family:var(--caps); font-size:13px; letter-spacing:.5px; }
+.dd-item small { font-size:12px; opacity:.75; }
+.dd-menu .muted { margin:6px; font-size:13px; }
 
 #workshop { height:100vh; height:100dvh; display:flex; flex-direction:column; background:var(--ink); color:var(--text); }
 .ws-top { display:flex; align-items:center; gap:14px; padding:10px 16px; background:linear-gradient(#2a1b14, #1c120c); border-bottom:2px solid #5a3f27; flex:none; }

@@ -162,6 +162,15 @@ const MODIFIERS = [
   ['darkness', 'Darkness', 'The Depths are dark: you only see the room you are in and the rooms next to it, and remember what you saw.'],
 ];
 let deckList = null;
+// the lobby's add-on dropdown stays open across re-renders until you click elsewhere or press Escape
+let addonMenuOpen = false;
+function setAddonMenu(open) {
+  addonMenuOpen = open;
+  $('addonDD')?.classList.toggle('open', open);
+  $('addonBtn')?.setAttribute('aria-expanded', open);
+}
+document.addEventListener('mousedown', (e) => { if (addonMenuOpen && !e.target.closest('#addonDD')) setAddonMenu(false); });
+document.addEventListener('keydown', (e) => { if (addonMenuOpen && e.key === 'Escape') { setAddonMenu(false); $('addonBtn')?.focus(); } });
 async function loadDeckList() {
   try { deckList = await (await fetch('/api/decks')).json(); if (state?.phase === 'lobby') render(); } catch { /* keep the current one */ }
 }
@@ -335,8 +344,9 @@ function render() {
         ? `<select id="deckSel" title="Which cards stock the dungeon deck">${(deckList ? deckList.filter((d) => d.type !== 'addon') : [{ id: o.deck, name: o.deckName }]).map((d) => `<option value="${esc(d.id)}" ${d.id === o.deck ? 'selected' : ''}>${esc(d.name)}</option>`).join('')}</select>`
         : `<b>${esc(o.deckName || 'Base game')}</b>`}</div>`
       + `<span class="opt-l">Add-ons</span><div class="addon-pick">${host
-        ? (addonList.length ? addonList.map((d) => `<button data-addon="${esc(d.id)}" class="addon ${chosen.has(d.id) ? 'on' : ''}" title="${esc(addonTip(d))}" aria-pressed="${chosen.has(d.id)}">${esc(d.name)}</button>`).join('') : '<span class="muted">No add-ons yet</span>')
-        : ((o.addonNames || []).length ? (o.addonNames || []).map((n) => `<span class="addon on">${esc(n)}</span>`).join('') : '<span class="muted">None</span>')}</div>`
+        ? `<div id="addonDD" class="dd ${addonMenuOpen ? 'open' : ''}"><button id="addonBtn" class="dd-btn" aria-haspopup="true" aria-expanded="${addonMenuOpen}" title="Extra card sets to shuffle into the deck"><span class="dd-sum">${(o.addonNames || []).length ? esc(o.addonNames.join(', ')) : 'None'}</span><span class="dd-n">${chosen.size ? chosen.size : ''}</span></button>
+            <div class="dd-menu" role="menu">${addonList.length ? addonList.map((d) => `<label class="dd-item" role="menuitemcheckbox" aria-checked="${chosen.has(d.id)}"><input type="checkbox" data-addon="${esc(d.id)}" ${chosen.has(d.id) ? 'checked' : ''}><span><b>${esc(d.name)}</b><small>${esc(addonTip(d))}</small></span></label>`).join('') : '<p class="muted">No add-ons yet: make one in the Deck Workshop.</p>'}</div></div>`
+        : `<b class="addon-names">${(o.addonNames || []).length ? esc(o.addonNames.join(', ')) : 'None'}</b>`}</div>`
       + `<span class="opt-l">Dragon</span>`
       + seg('dragonPresence', o.dragonPresence ? '1' : '0', [['0', 'Classic', 'The dragon only attacks from its lair, as in the board game'], ['1', 'Dragon Presence', 'A dragon token prowls the Depths, hunting by sound: Clank! you make down there draws it to you. When it finds a thief it bites for 2 damage, and its attacks deal double damage to anyone in its room. Start your turn in its room and you get +1 Boot to flee.']], 'wide')
       + (o.dragonPresence ? `<span class="opt-l">Awareness</span>` + seg('dragonAwareness', o.dragonAwareness || 'stirring', [
@@ -347,7 +357,8 @@ function render() {
         + seg('botLevel', o.botLevel || 'medium', [['easy', 'Easy', 'Sloppy: misjudges cards, wounds and prompts'], ['medium', 'Medium', 'Solid, straightforward play'], ['hard', 'Hard', 'Plans detours and races rivals to artifacts']])
         + seg('botPace', o.botPace || 'mixed', [['reckless', 'Reckless', 'Bots grab the nearest artifact and run: shorter games'], ['mixed', 'Mixed', 'A mix of fast and slow bots'], ['patient', 'Patient', 'Bots build their decks and delve deep: longer games']]) : '');
     if ($('deckSel')) { $('deckSel').onchange = (e) => send({ type: 'option', key: 'deck', value: e.target.value }); if (!deckList) loadDeckList(); }
-    $('options').querySelectorAll('[data-addon]').forEach((b) => { b.onclick = () => { const next = new Set(chosen); if (next.has(b.dataset.addon)) next.delete(b.dataset.addon); else next.add(b.dataset.addon); send({ type: 'option', key: 'addons', value: [...next] }); }; });
+    if ($('addonBtn')) $('addonBtn').onclick = () => setAddonMenu(!addonMenuOpen);
+    $('options').querySelectorAll('[data-addon]').forEach((b) => { b.onchange = () => { const next = new Set(chosen); if (b.checked) next.add(b.dataset.addon); else next.delete(b.dataset.addon); send({ type: 'option', key: 'addons', value: [...next] }); }; });
     const mods = o.modifiers || {};
     $('modifiers').innerHTML = `<h3>Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
       + (host ? '<p class="muted">Picking a deck or add-on switches on what it asks for.</p>' : '');

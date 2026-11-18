@@ -103,21 +103,28 @@ export function applyEffect(game, p, e, card) {
   }
 
   if (e.trash) {
-    const zones = e.trash.from || ['playArea', 'discard'];
-    const cands = [];
-    for (const z of zones) for (const c of p[z]) if (!e.trash.match || c.id === e.trash.match) cands.push({ zone: z, c });
-    if (cands.length === 0) return game.log(`${p.name} has nothing to trash`);
-    const options = cands.map((x) => ({ label: `${def(x.c).name} (${zoneName(x.zone)})`, value: x.c.uid, card: publicDef(def(x.c)) }));
-    if (e.trash.optional) options.push({ label: 'Do not trash anything', value: null });
-    game.prompt(p, { title: `${card ? def(card).name : 'Trash'}: trash a card`, options }, (uidv) => {
-      if (uidv == null) return;
-      const x = cands.find((y) => y.c.uid === uidv);
-      if (!x) return;
-      const arr = p[x.zone];
-      arr.splice(arr.findIndex((c) => c.uid === uidv), 1);
-      p.trashed.push(x.c);
-      game.log(`${p.name} trashes ${def(x.c).name}`);
-    });
+    // Built afresh when a postponed choice is taken up again: cards played since then can be trashed, and a
+    // card that has left its pile (a discard pile shuffled into the deck) is no longer offered.
+    const ask = () => {
+      const zones = e.trash.from || ['playArea', 'discard'];
+      const cands = [];
+      for (const z of zones) for (const c of p[z]) if (!e.trash.match || c.id === e.trash.match) cands.push({ zone: z, c });
+      if (cands.length === 0) return game.log(`${p.name} has nothing to trash`);
+      const options = cands.map((x) => ({ label: `${def(x.c).name} (${zoneName(x.zone)})`, value: x.c.uid, card: publicDef(def(x.c)) }));
+      if (e.trash.optional) options.push({ label: 'Do not trash anything', value: null });
+      game.prompt(p, { title: `${card ? def(card).name : 'Trash'}: trash a card`, options, fresh: ask }, (uidv) => {
+        if (uidv == null) return;
+        const x = cands.find((y) => y.c.uid === uidv);
+        if (!x) return;
+        const arr = p[x.zone];
+        const i = arr.findIndex((c) => c.uid === uidv);
+        if (i < 0) return game.log(`${def(x.c).name} is no longer there to trash`);
+        arr.splice(i, 1);
+        p.trashed.push(x.c);
+        game.log(`${p.name} trashes ${def(x.c).name}`);
+      });
+    };
+    ask();
   }
 
   if (e.replaceRow) {

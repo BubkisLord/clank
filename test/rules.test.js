@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../server/game/engine.js';
 import { makeCard, def } from '../server/game/cards/index.js';
 import { generateBoard, Board } from '../server/game/board.js';
+import { applyEffect } from '../server/game/effects.js';
 
 function setup(n = 2, opts = {}) {
   const g = new Game('T');
@@ -122,6 +123,23 @@ test('a prompt can be postponed and resumed', () => {
   g.act(p.id, { type: 'resume', index: 0 });
   assert.ok(g.pending);
   assert.equal(g.pending.options.length, 0 + 0 + g.pending.options.length);
+});
+
+test('a postponed trash choice (Magic Spring) is rebuilt when taken up again', () => {
+  const g = setup();
+  const p = cur(g);
+  const old = makeCard('burgle'), later = makeCard('stumble');
+  p.discard = [old]; p.playArea = []; p.hand = [later];
+  applyEffect(g, p, { trash: { from: ['playArea', 'discard'], optional: true } }, null);
+  assert.deepEqual(g.pending.options.map((o) => o.value), [old.uid, null]);
+  g.act(p.id, { type: 'defer' });
+  g.act(p.id, { type: 'play', uid: later.uid }); // now in the play area
+  p.deck.push(...p.discard.splice(0)); // the discard pile is shuffled away
+  g.act(p.id, { type: 'resume', index: 0 });
+  assert.deepEqual(g.pending.options.map((o) => o.value), [later.uid, null]);
+  g.act(p.id, { type: 'resolve', value: later.uid });
+  assert.ok(p.trashed.includes(later));
+  assert.ok(p.deck.includes(old), 'the card that left the discard pile is untouched');
 });
 
 test('random boards are well-formed', () => {

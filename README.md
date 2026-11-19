@@ -85,6 +85,13 @@ Every game uses a freshly generated dungeon and turns end automatically.
   Depths pools. Master Keys open exactly two things: the **Vault** (the 30-point artifact, often
   with a locked antechamber holding the 25-point artifact or a Major Secret) and the **Shortcut**,
   a locked passage joining a deep room directly to the surface.
+  **Side passages** (one, or two on the 4-6 players map) join a room on the left edge to one on the
+  right edge, round the outside of the map. Monster tunnels are fewer but hold 1-3 monsters (3 only in the Depths).
+- **Spectating**: anyone can watch a game under way (the 👁 list in the tavern, or join with its code
+  once it has started). Spectators see the whole map even under Darkness, every log line, and where
+  the dragon moves next under Dragon Presence.
+- **Ending early**: the host can call a vote to end the game (⏹ End game). It ends once more than half
+  of the people connected agree; thieves still inside then score as if they got out.
 - **Turns** end automatically once all cards are played and no action remains (nothing
   affordable, nowhere to go, nothing useful to use).
 - **Modifiers** (the panel beside the lobby; the host ticks any mix):

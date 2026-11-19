@@ -137,6 +137,10 @@ g[data-mv]:hover .room, g[data-tp]:hover .room { stroke:#fff; }
 .tunnel.footprints { stroke:#5ec8e8; stroke-dasharray:12 9; }
 .tunnel.monsters { stroke:#ff5a48; }
 .tunnel.shortcut { stroke:#ffd84d; stroke-dasharray:4 10; stroke-width:6.5; }
+.tunnel.passage { stroke:#9b8cff; stroke-dasharray:6 6; }
+.passage .portal { fill:#1a1430; stroke:#9b8cff; stroke-width:3; filter:drop-shadow(0 0 5px rgba(155,140,255,.6)); }
+.passage .portal-label { fill:#e4dcff; font-size:15px; font-weight:700; text-anchor:middle; pointer-events:none; }
+.passage.unknown { opacity:.5; }
 .tunnel-collapsed .rubble-line { stroke:#5a4e44; stroke-width:5; stroke-dasharray:3 9; stroke-linecap:round; opacity:.75; }
 .tunnel-collapsed .rubble-bg { fill:#1a1410; stroke:#6a5a46; stroke-width:2; }
 .tunnel-collapsed .rubble-x { stroke:#a8957c; stroke-width:3.5; stroke-linecap:round; }
@@ -968,3 +972,14 @@ g[data-pick]:hover .room { stroke:#fff; stroke-dasharray:none; }
 .pick-badge.pick-light circle { stroke:#ffcf5a; }
 .pick-badge.pick-blast circle { stroke:#ff7a3c; }
 .pick-badge.pick-room circle { stroke:#d6b4ff; }
+
+/* the vote to end the game early */
+#topbar .top-btn { flex:none; padding:6px 10px; font-size:13px; white-space:nowrap; }
+@media (max-width: 900px) { #topbar .top-btn { justify-self:end; } }
+#endVote { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); z-index:74; width:min(420px, calc(100vw - 24px)); padding:14px 16px;
+  background:linear-gradient(#2a1f16, #15100b); color:#f3e6c8; border:2px solid #c9a24a; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,.6); }
+#endVote b { display:block; margin-bottom:4px; }
+#endVote p { margin:4px 0; font-size:.92em; opacity:.9; }
+#endVote .tally { opacity:.75; }
+#endVote .ev-btns { display:flex; gap:8px; margin-top:8px; }
+#endVote .ev-btns:empty { display:none; }

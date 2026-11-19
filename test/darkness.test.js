@@ -209,3 +209,21 @@ test('a postponed Light shines from the room you are in when you take it up agai
   g.act(p.id, { type: 'resolve', value: pick.value });
   assert.ok(g.memory[p.id][pick.room] || !g.board.room(pick.room).depths);
 });
+
+test('a spectator sees the whole dark map, every log line and where the dragon goes next, and has no moves', () => {
+  const g = setup({ presence: true });
+  const [p] = g.players;
+  const { a } = artifactSpot(g);
+  g.log('a secret only P0 knows', [p.id]);
+  const s = g.stateFor('spec_x', { spectator: true });
+  assert.equal(s.spectator, true);
+  assert.equal(s.legal, null);
+  assert.ok(!viewRoom(s, a).unknown && viewRoom(s, a).name !== 'Unexplored', 'dark rooms are shown');
+  assert.ok(!s.board.tunnels.some((t) => t.unknown), 'every tunnel is shown');
+  assert.deepEqual(s.rooms, g.rooms);
+  assert.ok(s.logs.some((l) => l.t === 'a secret only P0 knows'));
+  assert.equal(s.dragonToken.room, g.dragonToken.room);
+  assert.equal(s.dragonToken.next, g.dragonToken.next);
+  // a thief in the dungeon still does not see the dragon's next move
+  assert.equal(g.stateFor(p.id).dragonToken.next, undefined);
+});

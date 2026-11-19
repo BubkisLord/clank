@@ -34,7 +34,8 @@ function connect() {
       $('code').value = code;
       const session = JSON.parse(sessionStorage.getItem('clank:' + code) || 'null');
       const seats = savedSeats(code);
-      if (session) send({ type: 'join', code, name: session.name, token: session.token });
+      if (session?.spectate) send({ type: 'join', code, spectate: true });
+      else if (session) send({ type: 'join', code, name: session.name, token: session.token });
       else if (seats.length) {
         $('rejoin').innerHTML = seats.map((s, i) => `<button class="primary" data-seat="${i}">Rejoin game ${code} as ${esc(s.name)}</button>`).join('');
         $('rejoin').classList.remove('hidden');
@@ -46,6 +47,11 @@ function connect() {
     const msg = JSON.parse(ev.data);
     if (msg.type === 'joined') {
       me = msg.playerId;
+      if (msg.spectator) { // watching: nothing to rejoin later, but a reload keeps watching
+        sessionStorage.setItem('clank:' + msg.code, JSON.stringify({ spectate: true }));
+        history.replaceState(null, '', `?g=${msg.code}${location.hash}`);
+        return;
+      }
       const rec = { token: msg.token, name: $('name').value || 'Thief' };
       sessionStorage.setItem('clank:' + msg.code, JSON.stringify(rec));
       const seats = savedSeats(msg.code).filter((s) => s.token !== rec.token);
@@ -185,8 +191,11 @@ async function loadDeckList() {
 async function refreshOpenGames() {
   try {
     const list = await (await fetch('/api/games')).json();
-    $('openGames').innerHTML = list.length ? '<div class="muted">Open games:</div>' + list.map((g) => `<button data-code="${g.code}">${g.code} — ${esc(g.players.join(', '))}</button>`).join('') : '';
-    $('openGames').querySelectorAll('button').forEach((b) => { b.onclick = () => send({ type: 'join', code: b.dataset.code, name: $('name').value || 'Thief' }); });
+    const open = list.filter((g) => g.phase === 'lobby'), live = list.filter((g) => g.phase === 'playing');
+    const btn = (g, watch) => `<button data-code="${g.code}" ${watch ? 'data-watch="1"' : ''}>${watch ? '👁 ' : ''}${g.code} — ${esc(g.players.join(', '))}</button>`;
+    $('openGames').innerHTML = (open.length ? '<div class="muted">Open games:</div>' + open.map((g) => btn(g, false)).join('') : '')
+      + (live.length ? '<div class="muted">Games under way (watch):</div>' + live.map((g) => btn(g, true)).join('') : '');
+    $('openGames').querySelectorAll('button').forEach((b) => { b.onclick = () => send({ type: 'join', code: b.dataset.code, name: $('name').value || 'Thief', ...(b.dataset.watch ? { spectate: true } : {}) }); });
   } catch { /* ignore */ }
 }
 setInterval(() => { if (!state) refreshOpenGames(); }, 4000);
@@ -413,7 +422,7 @@ function render() {
     return;
   }
   $('waiting').classList.add('hidden'); $('game').classList.remove('hidden');
-  renderPlayers(); renderDragon(); renderBoard(); renderRow(); renderReserve(); renderMarket(); renderLog(); renderMe(); renderPrompt(); renderResults(); announce();
+  renderPlayers(); renderDragon(); renderBoard(); renderRow(); renderReserve(); renderMarket(); renderLog(); renderMe(); renderPrompt(); renderResults(); renderEndVote(); announce();
   window.tutorialTick?.(); // the tutorial (tutorial.js) follows the game after every update
   if (pileOpen) { const pp = state.players.find((x) => x.id === pileOpen.pid); if (pp) showPile(pp, pileOpen.which); }
   if (!$('viewer').classList.contains('hidden')) { // keep an open player sheet live
@@ -646,6 +655,18 @@ function renderBoard() {
       labels.push({ x: laneX, y: (pa.y + pc.y) / 2, icons: ['🔒', '⤴'], w: 48 });
       continue;
     }
+    if (t.passage) {
+      // a side passage: off the left edge of the map, back in on the right. Each end is a short tunnel
+      // to the map's edge, where a portal mark with the passage's letter shows where it comes out.
+      const [lo, hi] = a.x < c.x ? [a, c] : [c, a];
+      const ends = [[lo, lo.x - W / 2, 52], [hi, hi.x + W / 2, G.width - 52]];
+      const title = `<title>Side passage ${esc(t.passage)}: ${esc(lo.name)} ↔ ${esc(hi.name)}, round the edge of the map${t.unknown ? ' (unexplored)' : ''}</title>`;
+      for (const [r, x1, x2] of ends) {
+        s += `<g class="passage${t.unknown ? ' unknown' : ''}">${title}<line x1="${x1}" y1="${r.y}" x2="${x2}" y2="${r.y}" class="tunnel-bg"/><line x1="${x1}" y1="${r.y}" x2="${x2}" y2="${r.y}" class="tunnel passage"/>`
+          + `<circle cx="${x2}" cy="${r.y}" r="14" class="portal"/><text x="${x2}" y="${r.y + 5}" class="portal-label">${esc(t.passage)}</text></g>`;
+      }
+      continue;
+    }
     const p1 = edgePoint(a, c), p2 = edgePoint(c, a);
     s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="tunnel-bg${t.unknown ? ' unknown' : ''}${swim ? ' swim' : ''}"/><line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="${cls}${t.unknown ? ' unknown' : ''}" ${t.oneWay ? 'marker-end="url(#arrow)"' : ''}><title>${t.unknown ? 'An unexplored tunnel in the dark' : `${a.name} ↔ ${c.name}`}${t.oneWay ? ' (one way)' : ''}${label ? ' ' + label : ''}</title></line>`;
     // the label's border takes the tunnel's colour
@@ -720,6 +741,12 @@ function renderBoard() {
 
 function renderHud(moves, tele) {
   const mp = myPlayer();
+  if (!mp) { // spectating: where everyone is, and where the dragon is going
+    const dt = state.dragonToken, cur = state.players.find((x) => x.id === state.currentPlayer);
+    const goes = dt?.next && dt.room ? `<div class="m">🔮 The dragon moves to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}${dt.target && dt.target !== dt.next ? `, heading for ${esc(room(dt.target)?.name || '?')}` : ''}.</div>` : '';
+    $('boardHud').innerHTML = `<div class="hud"><div class="k">Spectating</div><div class="v">${cur ? `${esc(cur.name)}'s turn` : 'The heist'}</div>${state.options?.modifiers?.darkness ? '<div class="m">🔦 You see the whole map, dark Depths and all.</div>' : ''}${goes}</div>`;
+    return;
+  }
   const r = room(mp.room);
   const t = state.turn;
   let h = '';
@@ -736,7 +763,7 @@ function renderHud(moves, tele) {
   }
   if (isMyTurn() && !state.pending) {
     const exhausted = t.enteredCrystalCave && !t.flags.ignoreCrystalCaves;
-    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.cart ? '🛤 ' : ''}${m.swim ? '🌊 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}${m.swim ? ' swim' : ''}` : exhausted ? '' : `${m.reason}${m.swim ? ' (swim)' : ''}`}</span></div>`).join('');
+    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.passage ? '🌀 ' : ''}${m.cart ? '🛤 ' : ''}${m.swim ? '🌊 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.passage ? ' side passage' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}${m.swim ? ' swim' : ''}` : exhausted ? '' : `${m.reason}${m.swim ? ' (swim)' : ''}`}</span></div>`).join('');
     const tp = tele.size ? `<div class="m">✨ ${tele.size} room${tele.size > 1 ? 's' : ''} by teleport</div>` : '';
     h += `<div class="hud tunnels"><div class="k">${exhausted ? 'Exhausted — no more boots' : 'Tunnels from here'}</div>${rows}${tp}</div>`;
   } else if (state.pending && state.pending.pid !== me) {
@@ -909,10 +936,12 @@ function renderMe() {
   }
   const lingering = Date.now() < lingerUntil;
   // not your turn: spectate whoever is playing (toggle back to your own hand any time)
-  const watching = !mine && state.phase === 'playing' && cur && cur.id !== me && !viewOwn && !lingering;
-  const v = watching ? cur : p;
+  const spectator = !!state.spectator;
+  const watching = spectator ? !!cur && state.phase === 'playing' : !mine && state.phase === 'playing' && cur && cur.id !== me && !viewOwn && !lingering;
+  const v = watching ? cur : p || cur || state.players[0];
   let status;
-  if (watching) status = `Watching ${cur.name}${state.pending ? ` — deciding: ${state.pending.title}` : ''}`;
+  if (spectator) status = state.phase === 'ended' ? 'The heist is over.' : `Spectating · ${cur?.name ?? '…'}'s turn${state.pending ? ` — deciding: ${state.pending.title}` : ''}`;
+  else if (watching) status = `Watching ${cur.name}${state.pending ? ` — deciding: ${state.pending.title}` : ''}`;
   else if (p.status === 'escaped' && mine) status = `You escaped${p.mastery ? ' with a Mastery token' : ''}! Spend what you have left, then end your turn.`;
   else if (p.status !== 'in') status = p.status === 'escaped' ? `You escaped${p.mastery ? ' with a Mastery token' : ''}! Waiting for the others…` : p.koRescued ? 'You were knocked out but rescued — your loot counts.' : 'You were knocked out in the dungeon. Better luck next heist.';
   else if (mine) status = state.pending ? 'Make your choice…' : p.hand.length ? 'Your turn — play your cards' : 'Spend your skill, swords and boots';
@@ -946,6 +975,9 @@ function renderMe() {
   } else if (!mine && state.phase === 'playing' && cur && cur.id !== me) {
     a += `<button id="viewToggle">${watching ? '✋ Show my hand' : `👁 Watch ${esc(cur.name)}`}</button>`;
   }
+  // top bar: the host can call a vote to end the game early; spectators can stop watching
+  $('callEnd').classList.toggle('hidden', !(state.phase === 'playing' && !spectator && state.host === me && !state.endVote));
+  $('leaveWatch').classList.toggle('hidden', !(spectator && state.phase === 'playing'));
   if (state.phase === 'ended') a += `<button id="showResults" class="primary">📜 Results</button><button id="leaveEnded">Back to the tavern</button>`;
   $('actions').innerHTML = a;
   $('actions').querySelectorAll('[data-resume]').forEach((b) => { b.onclick = () => act({ type: 'resume', index: Number(b.dataset.resume) }); });
@@ -955,6 +987,12 @@ function renderMe() {
   if ($('viewToggle')) $('viewToggle').onclick = () => { viewOwn = !viewOwn; render(); };
   if ($('showResults')) $('showResults').onclick = () => { resultsDismissed = false; render(); };
   if ($('leaveEnded')) $('leaveEnded').onclick = leaveGame;
+  $('leaveWatch').onclick = leaveGame;
+  $('callEnd').onclick = async () => {
+    const people = state.players.filter((x) => !x.bot && x.connected).length;
+    if (!await askConfirm(people > 1 ? 'Call a vote to end the game now? It ends if more than half of the players agree. Thieves still in the dungeon score as if they got out now.' : 'End the game now? Thieves still in the dungeon score as if they got out now.', { ok: people > 1 ? 'Call the vote' : 'End the game', danger: true })) return;
+    send({ type: 'endVote', vote: 'call' });
+  };
   if ($('endTurn')) $('endTurn').onclick = async () => {
     if (p.hand.length) return;
     const postponed = (state.legal?.deferred || []).length;
@@ -1041,6 +1079,23 @@ function renderPrompt() {
   $('promptOptions').innerHTML = pr.options.map((o, i) => o.card ? `<div data-opt="${i}">${cardHTML(o.card, { playable: true })}</div>` : `<button class="opt" data-opt="${i}">${esc(o.label)}</button>`).join('');
   $('promptOptions').querySelectorAll('[data-opt]').forEach((el) => { el.onclick = () => act({ type: 'resolve', value: pr.options[Number(el.dataset.opt)].value }); });
   if ($('deferBtn')) $('deferBtn').onclick = () => act({ type: 'defer' });
+}
+
+// the vote to end the game early: a ballot for each voter, the tally for everyone else
+function renderEndVote() {
+  const v = state.phase === 'playing' ? state.endVote : null;
+  const el = $('endVote');
+  if (!v) { el.classList.add('hidden'); return; }
+  const name = (id) => esc(state.players.find((p) => p.id === id)?.name ?? '?');
+  const need = Math.floor(v.voters.length / 2) + 1;
+  const mine = v.yes.includes(me) ? 'yes' : v.no.includes(me) ? 'no' : null;
+  const canVote = v.voters.includes(me);
+  el.innerHTML = `<b>${v.by === me ? 'You call' : `${name(v.by)} calls`} a vote to end the game now</b>
+    <p>It ends if ${need} of ${v.voters.length} agree. Thieves still in the dungeon would score as if they got out now.</p>
+    <p class="tally">✔ ${v.yes.map(name).join(', ') || '—'} &nbsp;·&nbsp; ✘ ${v.no.map(name).join(', ') || '—'}</p>
+    <div class="ev-btns">${canVote ? `<button class="${mine === 'yes' ? 'primary' : ''}" data-ev="yes">End it</button><button class="${mine === 'no' ? 'primary' : ''}" data-ev="no">Keep playing</button>` : ''}${v.by === me ? '<button data-ev="cancel">Withdraw</button>' : ''}</div>`;
+  el.classList.remove('hidden');
+  el.querySelectorAll('[data-ev]').forEach((b) => { b.onclick = () => send({ type: 'endVote', vote: b.dataset.ev }); });
 }
 
 function renderResults() {

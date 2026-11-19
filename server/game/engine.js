@@ -257,7 +257,9 @@ export class Game {
     this.memory = {}; // Darkness: what each thief remembers of the Depths (see see())
     if (this.options.modifiers.darkness) this.log('Darkness: the Depths are dark. You see only the room you are in and the rooms next to it, and remember what you saw.');
 
-    // players: humans in random order, then the bots (also shuffled), so people always play first
+    // players: humans in random order, then the bots (also shuffled), so people always play first.
+    // The seats are reshuffled, so remember who the host was.
+    this.hostId = this.players[0]?.id;
     const humans = shuffle(this.players.filter((p) => !p.bot)), bots = shuffle(this.players.filter((p) => p.bot));
     this.players.splice(0, this.players.length, ...humans, ...bots);
     this.players.forEach((p, i) => {
@@ -675,13 +677,53 @@ export class Game {
     if (this.activePlayers().length === 0) this.endGame();
   }
 
-  endGame() {
+  // called: the game was ended early by a vote. Thieves still inside then score as if they got out now.
+  endGame({ called = false } = {}) {
     this.phase = 'ended';
     this.turn = null;
     this.pending = null;
     this.queue = [];
-    this.results = this.players.map((p) => ({ pid: p.id, name: p.name, color: p.color, ...this.score(p) })).sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || (b.bestArtifact - a.bestArtifact));
+    this.endVote = null;
+    this.results = this.players.map((p) => ({ pid: p.id, name: p.name, color: p.color, ...this.score(p, called && p.status === 'in') })).sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || (b.bestArtifact - a.bestArtifact));
     this.log('Game over! ' + (this.results[0].total != null ? `${this.results[0].name} is the Greatest Thief in the Realm!` : 'Nobody escaped.'));
+  }
+
+  // ---------------- ending the game early: the host calls a vote ----------------
+  // The voters are the people (not bots) connected when the vote is called; the host's call is a yes.
+  // More than half saying yes ends the game at once; once that can no longer happen the vote fails.
+  host() { return this.phase === 'lobby' ? this.players[0]?.id : (this.hostId ?? this.players[0]?.id); }
+  callEndVote(pid) {
+    if (this.phase !== 'playing') fail('The game is not under way');
+    if (this.host() !== pid) fail('Only the host can call a vote to end the game');
+    if (this.endVote) fail('A vote is already under way');
+    const voters = this.players.filter((p) => !p.bot && (p.connected || p.id === pid)).map((p) => p.id);
+    this.endVote = { by: pid, voters, yes: [pid], no: [] };
+    this.log(`${this.playerById(pid).name} calls a vote to end the game now`);
+    this.tallyEndVote();
+  }
+  castEndVote(pid, yes) {
+    const v = this.endVote;
+    if (!v) fail('There is no vote to end the game');
+    if (!v.voters.includes(pid)) fail('You do not have a vote');
+    v.yes = v.yes.filter((id) => id !== pid); v.no = v.no.filter((id) => id !== pid);
+    (yes ? v.yes : v.no).push(pid);
+    this.tallyEndVote();
+  }
+  cancelEndVote(pid) {
+    if (!this.endVote) return;
+    if (this.endVote.by !== pid) fail('Only the host can withdraw the vote');
+    this.endVote = null;
+    this.log('The vote to end the game is withdrawn');
+  }
+  tallyEndVote() {
+    const v = this.endVote, need = Math.floor(v.voters.length / 2) + 1;
+    if (v.yes.length >= need) {
+      this.log(`The vote passes (${v.yes.length} of ${v.voters.length}): the game ends here, and thieves still inside score as if they got out now.`);
+      this.endGame({ called: true });
+    } else if (v.voters.length - v.no.length < need) {
+      this.log(`The vote fails (${v.no.length} of ${v.voters.length} against): the heist goes on.`);
+      this.endVote = null;
+    }
   }
 
   score(p, assumeSurvived = false) {
@@ -833,7 +875,7 @@ export class Game {
       else if (t.boots < cost) reason = `Need ${cost} boots`;
       else if (tn.locked && !p.items.masterKey) reason = 'Locked (Master Key needed)';
       else if (dmg > 0 && (p.supply < dmg || p.damage + dmg >= HEALTH_MAX)) reason = 'Too dangerous';
-      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(!tn.cart && this.board.room(p.room)?.flooded && this.board.room(tn.to)?.flooded ? { swim: true } : {}), ...(tn.cart ? { cart: true, clank: t.flags.quietCarts ? 0 : CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
+      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.passage ? { passage: true } : {}), ...(!tn.cart && this.board.room(p.room)?.flooded && this.board.room(tn.to)?.flooded ? { swim: true } : {}), ...(tn.cart ? { cart: true, clank: t.flags.quietCarts ? 0 : CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
     }
     const teleports = t.teleports > 0 && inDungeon ? this.board.connectedRooms(p.room).filter((r) => r !== 'start' || p.artifacts.length > 0) : [];
     const rs = this.rooms[p.room];
@@ -1131,10 +1173,10 @@ export class Game {
   }
 
   // a dragon attack as one player is told it: a cave-in out of their sight goes unmentioned
-  attackFor(a, pid) {
+  attackFor(a, pid, all = false) {
     if (!a.collapsed) return a;
     const { who, ...c } = a.collapsed;
-    if (who && !who.includes(pid) && this.phase !== 'ended') { const { collapsed, ...rest } = a; return rest; }
+    if (who && !who.includes(pid) && this.phase !== 'ended' && !all) { const { collapsed, ...rest } = a; return rest; }
     return { ...a, collapsed: c };
   }
 
@@ -1143,8 +1185,10 @@ export class Game {
     return { cards: allPublicDefs(), secrets: publicSecretDefs(), rules: publicRules(), marketPrice: MARKET_PRICE, healthMax: HEALTH_MAX };
   }
 
-  stateFor(pid) {
-    const me = this.playerById(pid);
+  // spectator: someone watching who is not playing. They see everything a thief would see and more:
+  // the whole map under Darkness, every log line, and where the dragon will move next.
+  stateFor(pid, { spectator = false } = {}) {
+    const me = spectator ? null : this.playerById(pid);
     const cardView = (c) => ({ uid: c.uid, id: c.id });
     const cur = this.phase === 'playing' ? this.currentPlayer() : null;
     const players = this.players.map((p) => ({
@@ -1160,10 +1204,10 @@ export class Game {
       scoreBreakdown: this.phase === 'playing' ? this.score(p, true).breakdown : undefined,
       allCards: this.phase === 'ended' ? [...p.deck, ...p.hand, ...p.discard, ...p.playArea].map(cardView) : undefined,
     }));
-    const logs = this.logs.filter((l) => !l.who || l.who.includes(pid) || this.phase === 'ended').slice(-80).map(({ who, ...l }) => l);
-    const base = { code: this.code, phase: this.phase, version: this.version, me: pid, players, logs, options: this.options };
+    const logs = this.logs.filter((l) => spectator || !l.who || l.who.includes(pid) || this.phase === 'ended').slice(-80).map(({ who, ...l }) => l);
+    const base = { code: this.code, phase: this.phase, version: this.version, me: pid, players, logs, options: this.options, ...(spectator ? { spectator: true } : {}) };
     if (this.phase === 'lobby') return base;
-    return this.darkView({
+    const out = {
       ...base,
       board: this.board.toJSON(),
       dungeonRow: this.dungeonRow.map((c) => (c ? cardView(c) : null)),
@@ -1180,14 +1224,16 @@ export class Game {
       pending: this.pending ? { pid: this.pending.pid, title: this.pending.title, options: this.pending.options, kind: this.pending.kind, spectating: this.pending.pid !== pid } : null,
       legal: me ? this.legalFor(me) : null,
       results: this.results || null,
-      lastAttack: this.lastAttack ? this.attackFor(this.lastAttack, pid) : null,
-      attacks: this.attacks.map((a) => this.attackFor(a, pid)), attackSeq: this.attackSeq,
+      endVote: this.endVote || null, host: this.host(),
+      lastAttack: this.lastAttack ? this.attackFor(this.lastAttack, pid, spectator) : null,
+      attacks: this.attacks.map((a) => this.attackFor(a, pid, spectator)), attackSeq: this.attackSeq,
       alerts: this.alerts.filter((a) => a.pid === pid), alertSeq: this.alertSeq,
       dragonToken: this.dragonToken ? { room: this.dragonToken.room, target: this.dragonToken.target, scent: this.dragonToken.scent, awareness: this.dragonSense.label,
-        // foreseen next room: only for the thief who played a card that reveals it, during their turn
-        next: me && me === this.currentPlayer() && this.turn?.flags.foreseeDragon ? this.dragonToken.next : undefined } : null,
+        // foreseen next room: only for the thief who played a card that reveals it, during their turn (spectators always see it)
+        next: spectator || (me && me === this.currentPlayer() && this.turn?.flags.foreseeDragon) ? this.dragonToken.next : undefined } : null,
       customCards: Object.fromEntries(this.customCards.map((id) => [id, publicDef(CARD_DEFS[id])])),
-    }, me);
+    };
+    return spectator ? out : this.darkView(out, me);
   }
 }
 

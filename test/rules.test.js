@@ -166,6 +166,12 @@ test('random boards are well-formed', () => {
     const shortcuts = b.tunnels.filter(([, , o = {}]) => o.shortcut);
     assert.equal(shortcuts.length, 1);
     { const [a, c, o] = shortcuts[0]; const ra = b.rooms.find((r) => r.id === a), rc = b.rooms.find((r) => r.id === c); assert.ok(o.locked && ra.depths !== rc.depths, `shortcut joins Depths to surface (seed ${seed})`); }
+    // one side passage, from the left edge of the map to the right, open and hazard-free
+    const passages = b.tunnels.filter(([, , o = {}]) => o.passage);
+    assert.equal(passages.length, 1, `one side passage (seed ${seed})`);
+    { const [a, c, o] = passages[0]; assert.deepEqual(Object.keys(o), ['passage']); const xs = [a, c].map((id) => b.rooms.find((r) => r.id === id).x); assert.ok(Math.abs(xs[0] - xs[1]) > 600, `passage crosses the map (seed ${seed})`); }
+    // monster tunnels hold 1-3 monsters, never more than 2 on the surface
+    for (const [a, c, o = {}] of b.tunnels) if (o.monsters) { assert.ok(o.monsters >= 1 && o.monsters <= 3); if (o.monsters === 3) assert.ok(b.rooms.find((r) => r.id === a).depths || b.rooms.find((r) => r.id === c).depths); }
     // every room outside the pocket can reach the exit without a key, respecting one-way tunnels
     const back = new Set(['start']); const stack = ['start'];
     while (stack.length) { const x = stack.pop(); for (const [a, c, o = {}] of b.tunnels) { if (o.locked) continue; if (c === x && !back.has(a)) { back.add(a); stack.push(a); } if (a === x && !o.oneWay && !back.has(c)) { back.add(c); stack.push(c); } } }
@@ -570,4 +576,32 @@ test('bots do not end their turn in the dragon\'s room when they can walk out', 
   const a = nextAction(g, p);
   assert.ok(['move', 'teleport'].includes(a.type), `expected to flee, got ${a.type}`);
   assert.notEqual(a.to, d.room);
+});
+
+test('the host can call a vote to end the game: more than half of the people must agree', async () => {
+  const { Game } = await import('../server/game/engine.js');
+  const mk = (humans, bots = 0) => { const g = new Game('V'); for (let i = 0; i < humans; i++) g.addPlayer(`H${i}`); for (let i = 0; i < bots; i++) g.addPlayer(`B${i}`, { bot: true }); g.start(); return g; };
+  // three people and a bot: the host's call is one yes, a second yes ends it
+  let g = mk(3, 1);
+  const h = g.playerById(g.hostId), [a, b] = g.players.filter((p) => !p.bot && p !== h);
+  assert.equal(h.name, 'H0', 'the host is remembered after the seats are shuffled');
+  assert.throws(() => g.callEndVote(a.id), /Only the host/);
+  g.callEndVote(h.id);
+  assert.deepEqual(new Set(g.endVote.voters), new Set([h.id, a.id, b.id]));
+  assert.throws(() => g.castEndVote(g.players[3].id, true), /do not have a vote/);
+  g.castEndVote(a.id, true);
+  assert.equal(g.phase, 'ended');
+  assert.ok(g.results.every((r) => r.total != null), 'thieves still inside score as if they got out');
+  // two no votes out of three sink it, and the game goes on
+  g = mk(3);
+  const others = g.players.filter((p) => p.id !== g.hostId);
+  g.callEndVote(g.hostId);
+  g.castEndVote(others[0].id, false);
+  assert.ok(g.endVote);
+  g.castEndVote(others[1].id, false);
+  assert.equal(g.endVote, null);
+  assert.equal(g.phase, 'playing');
+  // the host alone among bots ends it at once; the host can also withdraw a vote
+  g = mk(1, 2); g.callEndVote(g.hostId); assert.equal(g.phase, 'ended');
+  g = mk(2); g.callEndVote(g.hostId); g.cancelEndVote(g.hostId); assert.equal(g.endVote, null); assert.equal(g.phase, 'playing');
 });

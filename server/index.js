@@ -57,7 +57,8 @@ const server = http.createServer((req, res) => {
     return res.end(STATIC_DATA);
   }
   if (url.pathname === '/api/games') {
-    const list = [...games.values()].filter((g) => g.game.phase === 'lobby' && !g.tutorial).map((g) => ({ code: g.game.code, players: g.game.players.map((p) => p.name) }));
+    // open lobbies to join, and games under way to watch
+    const list = [...games.values()].filter((g) => g.game.phase !== 'ended' && !g.tutorial).map((g) => ({ code: g.game.code, phase: g.game.phase, players: g.game.players.map((p) => p.name) }));
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(list));
   }
@@ -76,10 +77,12 @@ const wss = new WebSocketServer({ server });
 
 function send(ws, msg) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg)); }
 
+const isSpectator = (id) => String(id).startsWith('spec_');
 function broadcast(entry) {
   const { game, sockets } = entry;
+  let watched = null; // every spectator sees the same thing: build it once
   for (const [pid, set] of sockets) {
-    const state = game.stateFor(pid);
+    const state = isSpectator(pid) ? (watched ||= game.stateFor(pid, { spectator: true })) : game.stateFor(pid);
     for (const ws of set) send(ws, { type: 'state', state });
   }
   scheduleBots(entry);
@@ -138,7 +141,7 @@ function scheduleBots(entry) {
   }
   entry.botTimer = setTimeout(() => {
     entry.botTimer = null;
-    if (games.get(game.code) !== entry) return;
+    if (games.get(game.code) !== entry || game.phase !== 'playing') return;
     if (botStep(entry, bot)) entry.lastActivity = Date.now();
     broadcast(entry);
   }, (game.pending ? BOT_DELAY * 1.2 : BOT_DELAY) * (entry.tutorial ? 1.25 : 1));
@@ -155,10 +158,22 @@ function attach(ws, entry, player) {
   broadcast(entry);
 }
 
+// Spectators watch a game under way without a seat: no token, nothing to rejoin, no actions.
+function attachSpectator(ws, entry) {
+  if (ws.gameCode) detach(ws);
+  const id = `spec_${Math.random().toString(36).slice(2, 10)}`;
+  ws.gameCode = entry.game.code;
+  ws.playerId = id;
+  entry.sockets.set(id, new Set([ws]));
+  send(ws, { type: 'joined', code: entry.game.code, playerId: id, spectator: true });
+  broadcast(entry);
+}
+
 function detach(ws) {
   const entry = games.get(ws.gameCode);
   if (!entry) return;
   const set = entry.sockets.get(ws.playerId);
+  if (isSpectator(ws.playerId)) { entry.sockets.delete(ws.playerId); return; }
   if (set) { set.delete(ws); if (set.size === 0) { entry.sockets.delete(ws.playerId); const p = entry.game.playerById(ws.playerId); if (p) p.connected = false; } }
   if (entry.game.phase === 'lobby' && !entry.sockets.has(ws.playerId)) entry.game.removePlayer(ws.playerId);
   if (entry.game.players.every((p) => p.bot)) { clearTimeout(entry.botTimer); games.delete(entry.game.code); return; } // only bots left
@@ -189,6 +204,8 @@ wss.on('connection', (ws) => {
           if (entry.tutorial && !entry.game.players.some((x) => x.token && x.token === msg.token)) throw new GameError('That is someone\'s tutorial game');
           if (msg.token && entry.kicked.has(msg.token)) throw new GameError('You were removed from this game by the host');
           let p = msg.token ? entry.game.players.find((x) => x.token === msg.token) : null;
+          // a game under way has no seat to take: watch it instead
+          if (!p && (msg.spectate || entry.game.phase !== 'lobby')) { if (entry.tutorial) throw new GameError('That is someone\'s tutorial game'); attachSpectator(ws, entry); break; }
           if (!p) p = entry.game.addPlayer(msg.name);
           attach(ws, entry, p);
           break;
@@ -281,12 +298,25 @@ wss.on('connection', (ws) => {
         case 'action': {
           const entry = games.get(ws.gameCode);
           if (!entry) throw new GameError('Not in a game');
+          if (isSpectator(ws.playerId)) throw new GameError('You are watching this game');
           entry.lastActivity = Date.now();
           entry.game.act(ws.playerId, msg.action || {});
           broadcast(entry);
           break;
         }
-        case 'leave': {
+        case 'endVote': { // the host calls (or withdraws) a vote to end the game; people vote yes or no
+          const entry = games.get(ws.gameCode);
+          if (!entry) throw new GameError('Not in a game');
+          if (isSpectator(ws.playerId)) throw new GameError('You are watching this game');
+          const { game } = entry;
+          if (msg.vote === 'call') game.callEndVote(ws.playerId);
+          else if (msg.vote === 'cancel') game.cancelEndVote(ws.playerId);
+          else game.castEndVote(ws.playerId, msg.vote === 'yes');
+          entry.lastActivity = Date.now();
+          broadcast(entry);
+          break;
+        }
+                case 'leave': {
           const entry = games.get(ws.gameCode);
           detach(ws); ws.gameCode = null;
           if (entry?.tutorial) { clearTimeout(entry.botTimer); games.delete(entry.game.code); } // nobody else can join it

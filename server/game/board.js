@@ -4,7 +4,8 @@ import { makeRng, rand } from './util.js';
 // Room features: start, crystal, market, fountain, monkeyShrine, artifact (value),
 //                majorSecret (true), minorSecrets (count), depths (bool), flooded (bool, Sunken Treasures)
 // Tunnels: [from, to, opts]  opts: { boots: 2 (footprints), monsters: n, locked: true, oneWay: true (from -> to),
-//                                   collapsed: true (Cave-ins: impassable rubble), cart: true (Mine carts) }
+//                                   collapsed: true (Cave-ins: impassable rubble), cart: true (Mine carts),
+//                                   shortcut: side (locked, down one side), passage: label (off the left edge, back in on the right) }
 
 export const RAGE_TRACK = [2, 2, 3, 3, 4, 4, 5];
 export const RAGE_START = { 2: 2, 3: 1, 4: 0, 5: 0, 6: 0 }; // index by player count (1-player uses 2-player start)
@@ -82,6 +83,7 @@ function segmentsCross(a, b, c, d) {
 //        antechamber holding the 25-point artifact or a Major Secret; every way in is locked.
 //      * the Shortcut: one extra locked passage joins a deep room straight to a surface room,
 //        a fast way down early or a fast way out with the loot.
+//  - Side passages (one, or two on the big map) join the left edge of the map to the right edge.
 //  - Features are dealt from a surface pool and a Depths pool with artifact depth constraints.
 // ---------------------------------------------------------------------------
 const NAMES = {
@@ -271,8 +273,10 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
     const deep = byId[a].depths || byId[b].depths;
     const roll = rnd();
     if (roll < footprints) o.boots = 2;
-    else if (roll < footprints + 0.16) o.monsters = deep && rnd() < 0.22 ? 2 : 1;
-    else if (roll < footprints + 0.24) o.oneWay = true;
+    // monster tunnels are fewer than they used to be but hit harder (1-3 swords, as on the printed boards):
+    // up to 2 on the surface, up to 3 in the Depths
+    else if (roll < footprints + 0.09) { const m = rnd(); o.monsters = deep ? (m < 0.3 ? 1 : m < 0.7 ? 2 : 3) : (m < 0.55 ? 1 : 2); }
+    else if (roll < footprints + 0.17) o.oneWay = true;
   }
   // locks: every tunnel crossing the Vault pocket boundary is locked and otherwise plain;
   // tunnels inside the pocket are plain
@@ -288,7 +292,24 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
   const edgeDist = (r) => (side === 'left' ? r.x : G.width - r.x);
   const deepRooms = rooms.filter((r) => r.row >= last - 2 && !inPocket(r.id)).sort((a, b) => edgeDist(a) - edgeDist(b));
   const highRooms = rooms.filter((r) => r.row >= 1 && r.row <= 2).sort((a, b) => edgeDist(a) - edgeDist(b));
-  if (deepRooms[0] && highRooms[0]) tunnels.push([highRooms[0].id, deepRooms[0].id, { locked: true, shortcut: side }]);
+  const shortcutEnds = new Set();
+  if (deepRooms[0] && highRooms[0]) { tunnels.push([highRooms[0].id, deepRooms[0].id, { locked: true, shortcut: side }]); shortcutEnds.add(highRooms[0].id).add(deepRooms[0].id); }
+  // Side passages: a room on the left edge joined straight to one on the right edge, the tunnel running
+  // off one side of the map and coming back in on the other. One on the normal map, two on the big one;
+  // each joins the leftmost room of a row to the rightmost room of the same row or the next, and no
+  // room holds two of them (or the Shortcut too). Ordinary 1-Boot tunnels with no hazards.
+  const passageRows = shuf(rows.slice(2, last).map((_, i) => i + 2)); // never the entrance row or the bottom row
+  let label = 0;
+  for (const ri of passageRows) {
+    if (label >= (large ? 2 : 1)) break;
+    const lo = [...rows[ri]].sort((p, q) => p.x - q.x)[0];
+    const hiRow = rows[Math.min(last, ri + (rnd() < 0.5 ? 0 : 1))];
+    const hi = [...hiRow].sort((p, q) => q.x - p.x)[0];
+    const used = (r) => shortcutEnds.has(r.id) || inPocket(r.id) || tunnels.some(([a, b, o]) => o.passage && (a === r.id || b === r.id));
+    if (!lo || !hi || lo === hi || used(lo) || used(hi)) continue;
+    if (tunnels.some(([a, b]) => (a === lo.id && b === hi.id) || (a === hi.id && b === lo.id))) continue;
+    tunnels.push([lo.id, hi.id, { passage: String.fromCharCode(65 + label++) }]); // 'A', 'B': the matching marks at either end
+  }
   // orient one-way tunnels: prefer pointing away from the entrance, then validate escape routes
   for (const t of tunnels) if (t[2].oneWay) { if (byId[t[0]].row > byId[t[1]].row) [t[0], t[1]] = [t[1], t[0]]; }
   const everyoneCanEscape = () => { const back = reachable('start', { respectOneWay: true, skipLocked: true, reverse: true }); return rooms.every((r) => inPocket(r.id) || back.has(r.id)); };
@@ -353,7 +374,7 @@ export function caveInCandidates(board) {
   const before = views.map((v) => [reachableRooms(board, 'start', { ...v, reverse: true }), reachableRooms(board, 'start', v)]);
   const out = [];
   board.tunnels.forEach(([a, b, o = {}], i) => {
-    if (o.collapsed || o.cart || o.locked || o.shortcut || !board.room(a)?.depths || !board.room(b)?.depths) return; // cart rails never collapse
+    if (o.collapsed || o.cart || o.locked || o.shortcut || o.passage || !board.room(a)?.depths || !board.room(b)?.depths) return; // cart rails never collapse
     const whole = views.every((v, k) => {
       const back = reachableRooms(board, 'start', { ...v, reverse: true, without: i });
       const fwd = reachableRooms(board, 'start', { ...v, without: i });
@@ -414,7 +435,7 @@ export function addMineCarts(board, rnd = rand) {
   // drawn under the rooms, so a narrow gap still reads, but roomier lines are preferred
   const CLEARANCES = [12, 8, 5, 2], MIN_SHOWN = 110;
   const clearance = (a, b) => CLEARANCES.find((m) => !board.rooms.some((r) => r !== a && r !== b && segIntersectsRect(a, b, r.x, r.y, G.roomW / 2 + m, G.roomH / 2 + m)));
-  const straight = board.tunnels.filter(([, , o]) => !o?.shortcut && !o?.cart);
+  const straight = board.tunnels.filter(([, , o]) => !o?.shortcut && !o?.cart && !o?.passage);
   const cands = [];
   for (let i = 0; i < ok.length; i++) {
     const a = ok[i], d = bfs(a.id);

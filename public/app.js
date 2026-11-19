@@ -882,8 +882,10 @@ function renderMarket() {
 
 function renderLog() {
   const el = $('log');
+  // follow new entries only when already at (or near) the bottom, so reading back is not interrupted
+  const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
   el.innerHTML = state.logs.map((l) => `<div class="${l.t.startsWith('DRAGON ATTACK') ? 'attack' : l.t.startsWith('—') ? 'turn' : ''}">${esc(l.t)}</div>`).join('');
-  el.scrollTop = el.scrollHeight;
+  if (atBottom) el.scrollTop = el.scrollHeight;
 }
 
 // Cards whose uid we have not drawn before get an entrance animation.

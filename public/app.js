@@ -171,7 +171,10 @@ function showTab(t) { const b = document.querySelector(`#tabbar [data-tab="${t}"
 
 // ---------- lobby ----------
 $('createBtn').onclick = () => send({ type: 'create', name: $('name').value || 'Thief' });
-$('joinBtn').onclick = () => send({ type: 'join', code: $('code').value, name: $('name').value || 'Thief' });
+// joining: typing (or pasting) a full 4-letter code joins at once; Enter tries again
+const joinCode = () => { const code = $('code').value.trim().toUpperCase(); if (code.length === 4) send({ type: 'join', code, name: $('name').value || 'Thief' }); };
+$('code').addEventListener('input', () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z0-9]/g, ''); joinCode(); });
+$('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') joinCode(); });
 $('startBtn').onclick = () => send({ type: 'start' });
 $('waitLeave').onclick = async () => {
   const host = state?.players?.[0]?.id === me, others = (state?.players || []).filter((p) => !p.bot && p.id !== me).length;

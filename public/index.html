@@ -16,18 +16,15 @@
   <section id="lobby" class="screen">
     <button class="theme-btn" data-theme-toggle title="Switch between dark and light (parchment) theme">☀</button>
     <div class="hero">
-      <div class="crest"><img src="assets/dragon.svg" alt=""></div>
       <h1 class="title">Clank<span>!</span></h1>
       <p class="sub">A Deck-Building Game</p>
       <p class="blurb">Sneak into Dragon Keep, steal an artifact, and slip out before the dragon wakes.</p>
     </div>
     <div class="scroll-panel">
       <label class="field"><span>Player Name</span><input id="name" maxlength="20" placeholder="Thief"></label>
-      <div class="row">
+      <div class="row join-row">
         <button id="createBtn" class="primary big">Found a new heist</button>
-        <span class="or">or join</span>
-        <input id="code" maxlength="4" placeholder="CODE" class="code-input">
-        <button id="joinBtn" class="big">Join</button>
+        <input id="code" maxlength="4" placeholder="CODE" class="code-input" autocomplete="off" spellcheck="false" title="Type a 4-letter game code to join">
       </div>
       <div id="rejoin" class="hidden row"></div>
       <div id="openGames"></div>

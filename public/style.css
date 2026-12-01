@@ -45,7 +45,6 @@ h1,h2,h3,h4 { font-family:var(--display); font-weight:700; margin:0; letter-spac
 #lobby, #waiting { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; padding:6vh 16px;
   background:radial-gradient(ellipse at 50% 30%, rgba(13,10,16,.2), rgba(13,10,16,.92)), url(assets/bg-lobby.jpg) center/cover no-repeat fixed; }
 .hero { text-align:center; display:flex; flex-direction:column; align-items:center; gap:4px; }
-.crest img { width:72px; height:72px; filter:drop-shadow(0 0 18px rgba(227,168,58,.5)); }
 .title { font-family:var(--display); font-weight:900; font-size:clamp(64px, 12vw, 120px); line-height:.95; color:var(--text); text-shadow:0 3px 0 #2a1708, 0 0 40px rgba(227,168,58,.25); letter-spacing:2px; }
 .title span { color:var(--gold); }
 .hero.small .title { font-size:clamp(40px, 7vw, 64px); }
@@ -57,9 +56,11 @@ h1,h2,h3,h4 { font-family:var(--display); font-weight:700; margin:0; letter-spac
 .scroll-panel .error { color:var(--blood); }
 .field { display:flex; flex-direction:column; gap:6px; font-family:var(--caps); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--parch-muted); }
 .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
-.or { color:var(--parch-muted); font-style:italic; }
+.join-row { display:grid; grid-template-columns:1fr 1fr; } /* found a heist | code (joins when complete) */
+.join-row > *, .join-row .code-input { width:auto; min-width:0; }
 .code-input { width:104px; text-transform:uppercase; text-align:center; letter-spacing:5px; font-family:var(--caps); font-weight:800; }
 #openGames { display:flex; flex-direction:column; gap:6px; }
+#openGames:empty, #lobbyError:empty { display:none; } /* no empty gap in the tavern panel when there is nothing to show */
 #openGames button, #rejoin button { text-align:left; justify-content:flex-start; }
 .share { display:block; background:#fff8e6; border:1px dashed #b99a66; padding:8px 10px; border-radius:4px; font-size:13px; word-break:break-all; }
 #waitPlayers { list-style:none; padding:0; margin:0; display:flex; flex-direction:column; gap:6px; }
@@ -956,7 +957,7 @@ html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
 .ws-type button { padding:3px 10px; font-size:12px; }
 
 /* ---------- tutorial ---------- */
-.learn-btn { display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; padding:11px 14px; font-size:14px;
+.learn-btn { margin-top:10px; display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; padding:11px 14px; font-size:14px;
   background:linear-gradient(#3b5f3e, #1f3a24); border-color:#6f9a5e; }
 .learn-btn .muted { color:#cfe3bf; font-size:12px; }
 .tut-menu { width:min(640px, 100%); }

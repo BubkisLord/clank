@@ -960,6 +960,8 @@ html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
 .learn-btn { margin-top:10px; display:flex; flex-direction:column; align-items:center; gap:2px; width:100%; padding:11px 14px; font-size:14px;
   background:linear-gradient(#3b5f3e, #1f3a24); border-color:#6f9a5e; }
 .learn-btn .muted { color:#cfe3bf; font-size:12px; }
+.learn-btn.all-done { filter:saturate(.15) brightness(.8); opacity:.8; }
+.learn-btn.all-done:hover { filter:saturate(.4) brightness(.9); opacity:1; }
 .tut-menu { width:min(640px, 100%); }
 .tut-menu button[data-lesson] { display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; width:100%;
   background:linear-gradient(#f8efd9, #eadbb6); color:var(--parch-ink); border:1px solid #b99a66; box-shadow:0 2px 0 #b99a66; padding:12px 14px; }

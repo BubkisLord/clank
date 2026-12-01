@@ -238,7 +238,14 @@
   }
   const save = () => sessionStorage.setItem(KEY(T.code), JSON.stringify({ i: T.i, seen: [...T.seen], queue: T.queue, off: T.off, tip: T.tip, ctx: T.ctx }));
   const done = () => JSON.parse(localStorage.getItem('clank:tutDone') || '[]');
-  const markDone = () => { const d = new Set(done()); d.add(T.lesson); localStorage.setItem('clank:tutDone', JSON.stringify([...d])); };
+  const markDone = () => { const d = new Set(done()); d.add(T.lesson); localStorage.setItem('clank:tutDone', JSON.stringify([...d])); markLearnBtn(); };
+  // every lesson finished: Learn to play stays (to replay one), greyed out so it no longer calls for attention
+  function markLearnBtn() {
+    const d = new Set(done()), all = LESSONS.every((l) => d.has(l.id));
+    $('learnBtn').classList.toggle('all-done', all);
+    $('learnBtn').querySelector('.muted').textContent = all ? 'every lesson done; replay any of them' : 'a guided game, plus lessons on each modifier';
+  }
+  markLearnBtn();
 
   // what the event tips compare between updates
   function snapshot() {

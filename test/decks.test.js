@@ -18,7 +18,7 @@ const deckWith = (edit) => { const d = copy(BASE_DECK); edit(d.cards); return { 
 
 test('the base deck survives the round trip and keeps its card ids', () => {
   assert.equal(BASE_DECK.cards.length, BASE_CARDS.length);
-  assert.equal(BASE_DECK.cards.reduce((s, c) => s + c.qty, 0), 100);
+  assert.equal(BASE_DECK.cards.reduce((s, c) => s + c.qty, 0), 106);
   const { list, custom } = registerDeck(BASE_DECK);
   assert.deepEqual(custom, []);
   assert.deepEqual(list.map((x) => x.id).sort(), BASE_CARDS.map((d) => d.id).sort());
@@ -97,7 +97,7 @@ test('a game plays to the end with a custom deck, and clients get the custom car
     g.players.forEach((p) => { p.bot ||= { style: 'balanced' }; });
     g.setDeck(deck);
     g.start();
-    assert.equal(g.dungeonDeck.length + g.dungeonRow.filter(Boolean).length, 106);
+    assert.equal(g.dungeonDeck.length + g.dungeonRow.filter(Boolean).length, 112);
     const s = g.stateFor(g.players[0].id);
     assert.ok(Object.keys(s.customCards).length > 40);
     for (const id of Object.keys(s.customCards)) assert.ok(id.startsWith('x_'));
@@ -118,13 +118,13 @@ test('a game plays to the end with a custom deck, and clients get the custom car
 
 test('built-in add-ons hold the right cards, keep their ids and play to the end with the base deck', () => {
   const totals = Object.fromEntries(BUILTIN_DECKS.map((d) => [d.id, d.cards.reduce((s, c) => s + c.qty, 0)]));
-  assert.deepEqual(totals, { base: 100, 'sunken-treasures': 35, promos: 6, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 11, darkness: 10 });
-  assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'addon', 'addon', 'addon', 'addon', 'addon', 'addon']);
+  assert.deepEqual(totals, { base: 106, 'middle-earth': 130, 'sunken-treasures': 35, 'dragon-presence': 8, 'mine-carts': 8, 'cave-ins': 22, darkness: 10 });
+  assert.deepEqual(BUILTIN_DECKS.map((d) => d.type), ['deck', 'deck', 'addon', 'addon', 'addon', 'addon', 'addon']);
   for (const deck of BUILTIN_DECKS) {
     assert.deepEqual(registerDeck(deck).custom, [], `${deck.id}: every card is a known card`);
     assert.deepEqual(registerDeck(cleanDeck(copy(deck))).custom, [], `${deck.id}: survives a clone`);
   }
-  const addons = BUILTIN_DECKS.slice(1);
+  const addons = BUILTIN_DECKS.filter((d) => d.type === 'addon');
   for (const set of [...addons.map((a) => [a]), addons]) for (let run = 0; run < 3; run++) {
     const g = new Game('EXP');
     g.addPlayer('A', { bot: true }); g.addPlayer('B', { bot: true });
@@ -150,7 +150,7 @@ test('the deck store saves, lists, loads and deletes decks; the base deck is rea
   assert.equal(store.listDecks()[0].id, 'base');
   const saved = store.saveDeck({ name: 'My Heist', cards: BASE_DECK.cards });
   assert.match(saved.id, /^my-heist-[0-9a-f]{6}$/);
-  assert.ok(store.listDecks().some((d) => d.id === saved.id && d.total === 100));
+  assert.ok(store.listDecks().some((d) => d.id === saved.id && d.total === 106));
   const loaded = store.getDeck(saved.id);
   assert.equal(loaded.name, 'My Heist');
   const edited = copy(loaded); edited.name = 'Renamed'; edited.cards[0].qty = 5;
@@ -160,8 +160,8 @@ test('the deck store saves, lists, loads and deletes decks; the base deck is rea
   assert.throws(() => store.deleteDeck('base'), DeckError);
   assert.throws(() => store.saveDeck(edited, 'sunken-treasures'), /read-only/);
   assert.throws(() => store.deleteDeck('cave-ins'), DeckError);
-  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'sunken-treasures', 'promos', 'dragon-presence', 'mine-carts', 'cave-ins', 'darkness']);
-  assert.equal(store.getDeck('promos').name, 'Promos');
+  assert.deepEqual(store.listDecks().filter((d) => d.builtin).map((d) => d.id), ['base', 'middle-earth', 'sunken-treasures', 'dragon-presence', 'mine-carts', 'cave-ins', 'darkness']);
+  assert.equal(store.getDeck('promos'), null, 'the promos are in the base deck now');
   assert.equal(store.listDecks().find((d) => d.id === saved.id).type, 'deck', 'decks saved before add-ons are decks');
   assert.throws(() => store.saveDeck(edited, '../../etc/passwd'), /No such deck/);
   assert.equal(store.getDeck('../x'), null);

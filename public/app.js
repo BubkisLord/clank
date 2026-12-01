@@ -7,7 +7,8 @@ let ws = null;
 let state = null;
 let me = null;           // my player id
 let teleportMode = false;
-const COLOR = { red: '#e74c3c', blue: '#3498db', green: '#2ecc71', yellow: '#f1c40f', purple: '#9b59b6', pink: '#ff79c6' };
+let serverBuild = null; // the server start this page was loaded under (see 'build' messages)
+const COLOR = { red: '#e74c3c', blue: '#3498db', green: '#2ecc71', yellow: '#f1c40f', purple: '#9b59b6', pink: '#ff79c6', orange: '#e67e22' };
 // Background art per room type (public/assets/tiles) and per card kind (public/assets/cards)
 // A flooded room keeps its own art with water over it, except plain rooms, which get the flooded hall.
 function tileFor(r) {
@@ -21,6 +22,22 @@ function tileFor(r) {
   if (r.artifact) return 'artifact';
   return r.depths ? 'depths' : 'room';
 }
+// Each room type has a few paintings; artifact rooms have one per artifact (Armory, Golem Workshop, ...).
+// Rooms of one type are dealt different paintings, shuffled per game so maps don't repeat.
+const TILE_VARIANTS = { room: 8, depths: 8, crystal: 5, market: 5, fountain: 4, monkey: 3, nest: 2, start: 2, flooded: 4 };
+const ARTIFACT_TILES = new Set([5, 7, 10, 15, 20, 25]);
+const hashStr = (str) => { let h = 2166136261; for (const ch of str) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+function tileArt(rooms, seed) {
+  // each room's place in a per-game shuffle of all rooms, so a room keeps its painting when it is revealed or flooded
+  const rank = new Map([...rooms].sort((a, b) => hashStr(seed + a.id) - hashStr(seed + b.id)).map((r, i) => [r.id, i]));
+  const art = new Map();
+  for (const r of rooms) {
+    const t = tileFor(r);
+    if (t === 'artifact') art.set(r.id, /antechamber/i.test(r.name) ? 'artifact-ante' : `artifact-${ARTIFACT_TILES.has(r.artifact) ? r.artifact : 10}`);
+    else art.set(r.id, `${t}-${((rank.get(r.id) + hashStr(seed + t)) % TILE_VARIANTS[t]) + 1}`);
+  }
+  return art;
+}
 const artFor = (def) => def.reserve ? 'reserve' : (def.tags || []).includes('gem') ? 'gem' : def.kind;
 
 // ---------- connection ----------
@@ -28,6 +45,7 @@ function connect() {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
   ws = new WebSocket(`${proto}://${location.host}`);
   ws.onopen = () => {
+    window.Sound?.setOnline(true);
     const params = new URLSearchParams(location.search);
     const code = (params.get('g') || '').toUpperCase();
     if (code) {
@@ -45,6 +63,11 @@ function connect() {
   };
   ws.onmessage = (ev) => {
     const msg = JSON.parse(ev.data);
+    if (msg.type === 'build') { // the server was restarted (maybe updated) since this page loaded: load the new client
+      if (serverBuild && serverBuild !== msg.id) location.reload();
+      serverBuild = msg.id;
+      return;
+    }
     if (msg.type === 'joined') {
       me = msg.playerId;
       if (msg.spectator) { // watching: nothing to rejoin later, but a reload keeps watching
@@ -52,15 +75,18 @@ function connect() {
         history.replaceState(null, '', `?g=${msg.code}${location.hash}`);
         return;
       }
-      const rec = { token: msg.token, name: $('name').value || 'Thief' };
+      const rec = { token: msg.token, name: $('name').value || 'Thief', at: Date.now() };
       sessionStorage.setItem('clank:' + msg.code, JSON.stringify(rec));
       const seats = savedSeats(msg.code).filter((s) => s.token !== rec.token);
       localStorage.setItem('clank:' + msg.code, JSON.stringify([...seats, rec]));
       history.replaceState(null, '', `?g=${msg.code}${location.hash}`);
     } else if (msg.type === 'state') {
+      if (msg.state.phase === 'ended' && state?.phase !== 'ended') forgetProfiles(); // the game was just recorded
       state = msg.state;
       me = state.me;
       if (state.customCards) Object.assign(STATIC.cards, state.customCards); // cards from a custom deck
+      dragonWalk();
+      window.Sound?.onState(state);
       const wait = holdUntil - Date.now();
       clearTimeout(holdTimer);
       if (wait > 0) holdTimer = setTimeout(render, wait); else render();
@@ -72,19 +98,48 @@ function connect() {
       history.replaceState(null, '', location.pathname);
       $('lobbyError').textContent = 'The host removed you from the heist.';
       toast('You were removed from the game');
+    } else if (msg.type === 'closed') { // every player left: the game is gone
+      sessionStorage.removeItem('clank:' + msg.code);
+      localStorage.removeItem('clank:' + msg.code);
+      if (state?.code !== msg.code) return;
+      leaveGame();
+      $('lobbyError').textContent = 'Every player left, so the game was closed.';
+      toast('The game was closed: every player left');
     } else if (msg.type === 'error') {
+      if (msg.gone) forgetGame(msg.gone); // a saved seat in a game that no longer has us: stop offering to rejoin it
       toast(msg.message);
       if (leaving.size) { leaving.clear(); if (state) render(); }
       $('lobbyError').textContent = msg.message;
     }
   };
-  ws.onclose = () => { toast('Disconnected — reconnecting…'); setTimeout(connect, 1500); };
+  ws.onclose = () => { window.Sound?.setOnline(false); toast('Disconnected — reconnecting…'); setTimeout(connect, 1500); };
 }
 function savedSeats(code) {
   const v = JSON.parse(localStorage.getItem('clank:' + code) || '[]');
   return Array.isArray(v) ? v : [v];
 }
-function send(m) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
+function forgetGame(code) {
+  sessionStorage.removeItem('clank:' + code);
+  localStorage.removeItem('clank:' + code);
+  if ((new URLSearchParams(location.search).get('g') || '').toUpperCase() === code) $('rejoin').classList.add('hidden');
+}
+// Saved seats outlive their games (finished, purged while idle, or lost when the server restarted),
+// so forget any not rejoined for a day. Game codes are 4 characters; other clank: keys are settings.
+const SEAT_TTL = 24 * 3600 * 1000;
+function pruneSeats() {
+  for (const key of Object.keys(localStorage)) {
+    if (!/^clank:[A-Z0-9]{4}$/.test(key)) continue;
+    let seats;
+    try { seats = JSON.parse(localStorage.getItem(key)); } catch { seats = null; }
+    const fresh = (Array.isArray(seats) ? seats : [seats]).filter((s) => s?.token && Date.now() - (s.at || 0) < SEAT_TTL);
+    if (fresh.length) localStorage.setItem(key, JSON.stringify(fresh)); else localStorage.removeItem(key);
+  }
+}
+pruneSeats();
+function send(m) {
+  if (m.type === 'create' || m.type === 'join') m = { ...m, profile: profileKey() }; // career stats (profile.js)
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify(m));
+}
 function act(action) { send({ type: 'action', action }); }
 // while an animation is running, incoming updates wait until it finishes
 let holdUntil = 0, holdTimer = null;
@@ -150,17 +205,19 @@ function leaveGame() {
 }
 let resultsDismissed = false;
 function closeModal(id) {
-  if (id === 'viewer') $('viewer').classList.add('hidden');
+  if (id === 'profileModal') $('profileModal').classList.add('hidden');
+  else if (id === 'viewer') $('viewer').classList.add('hidden');
   else if (id === 'pileView') { $('pileView').classList.add('hidden'); pileOpen = null; }
   else if (id === 'prompt') { if (isMyTurn() && state.pending) act({ type: 'defer' }); }
   else if (id === 'results') { resultsDismissed = true; $('results').classList.add('hidden'); }
 }
-for (const id of ['viewer', 'pileView', 'prompt', 'results']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeModal(id); });
+for (const id of ['profileModal', 'viewer', 'pileView', 'prompt', 'results']) $(id).addEventListener('click', (e) => { if (e.target === $(id)) closeModal(id); });
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
-  for (const id of ['pileView', 'viewer', 'results', 'prompt']) if (!$(id).classList.contains('hidden')) return closeModal(id);
+  for (const id of ['profileModal', 'pileView', 'viewer', 'results', 'prompt']) if (!$(id).classList.contains('hidden')) return closeModal(id);
 });
 $('leaveBtn').onclick = leaveGame;
+$('recordBtn').onclick = () => showProfile('mine');
 $('resultsClose').onclick = () => closeModal('results');
 $('name').value = localStorage.getItem('clank:name') || '';
 $('name').onchange = () => localStorage.setItem('clank:name', $('name').value);
@@ -168,12 +225,20 @@ $('name').onchange = () => localStorage.setItem('clank:name', $('name').value);
 // decks and add-ons the host can pick in the waiting room
 // Map modifiers: the host switches them on in the lobby (a deck or add-on can switch them on by default)
 const MODIFIERS = [
-  ['caveIns', 'Cave-ins', 'Every dragon attack brings down a tunnel in the Depths. The way home can close behind you, though never completely.'],
-  ['flooding', 'Flooded rooms', 'About a third of the Depths is flooded. Swimming between flooded rooms costs 1 extra Boot, and you must reach a dry room each turn or take 1 damage.'],
-  ['mineCarts', 'Mine carts', 'A few cart tracks link distant rooms. Ride one for 1 Boot, but the rattle makes 2 Clank!.'],
-  ['darkness', 'Darkness', 'The Depths are dark: you only see the room you are in and the rooms next to it, and remember what you saw.'],
-  ['largeParty', '4-6 players', 'Seats up to six. A bigger dungeon with a fifth Depths row, three more artifacts (a second 10, 15 and 20), more secrets, and 3 Keys, 3 Backpacks and 4 Crowns in the market.'],
-];
+  ['caveIns', 'Cave-ins', 'Dragon attacks collapse Depths tunnels. The way out never fully closes.'],
+  ['flooding', 'Flooded rooms', 'Part of the Depths floods: swimming costs +1 Boot; end your turn dry or take 1 damage.'],
+  ['mineCarts', 'Mine carts', 'Cart tracks link distant rooms: 1 Boot a ride, 2 Clank!.'],
+  ['darkness', 'Darkness', 'You only see your room and its neighbours, and remember what you saw.'],
+  ['largeParty', '4-6 players', 'Up to six seats, a wider dungeon with three more artifacts, more secrets, a bigger market, a longer rage track and more Boots in the dungeon deck.'],
+]
+const EXTRA_SECRETS = 'Shuffles more tokens in with the rulebook\'s: Jeweled Idols, an Elixir of Might, a Scroll of Recall and a Hoard Pile (Major); Scrolls of Blinking, Muffling Draughts, Silver Rings and Lucky Charms (Minor).';
+// Modifiers and Dragon Presence bring secrets of their own: say which are in this game's pool
+function secretPoolNote(o) {
+  const m = o.modifiers || {};
+  const on = [['flooding', 'Flooded rooms'], ['caveIns', 'Cave-ins'], ['mineCarts', 'Mine carts'], ['darkness', 'Darkness']].filter(([k]) => m[k]).map(([, l]) => l);
+  if (o.dragonPresence) on.push('Dragon Presence');
+  return on.length ? `Plus ${on.join(', ')} secrets.` : 'Modifiers add their own secrets.';
+}
 let deckList = null;
 // the lobby's add-on dropdown stays open across re-renders until you click elsewhere or press Escape
 let addonMenuOpen = false;
@@ -241,9 +306,23 @@ const FOOT_ICON_INNER = '<g fill="#f2c48e" stroke="#0d0a10" stroke-width="1.2" s
 const FOOT_ICON = `<svg class="ic-inline" viewBox="0 0 24 24" aria-label="footprints (+1 Boot)">${FOOT_ICON_INNER}</svg>`;
 const cdef = (c) => STATIC.cards[typeof c === 'string' ? c : c.id];
 const sdef = (id) => STATIC.secrets[id];
+// One icon per secret token, used everywhere a secret is shown (player strip, Loot, the loot table)
+const SECRET_ICONS = {
+  chalice: '🏆', jeweled_idol: '💎', sunken_crown: '👑', dragon_scale: '🐉', dragon_egg: '🥚', silver_ring: '💍',
+  treasure: '💰', greater_treasure: '💰', hoard_pile: '💰', pearl: '🦪', gold_vein: '🪙',
+  skill_boost: '✨', greater_skill_boost: '✨', flash_of_brilliance: '💡', lucky_charm: '🍀', magic_spring: '⛲',
+  scroll_of_recall: '📜', scroll_of_blinking: '📜', old_track_map: '🗺️', cartographers_map: '🗺️',
+  blasting_powder: '🧨', miners_pick: '⛏️', cart_oil: '🛢️', glowstone: '🔦', air_bladder: '🎈', scrying_shard: '🔮',
+};
+const secretIcon = (id) => SECRET_ICONS[id] || '🧪'; // potions, draughts, salves and the like
 const room = (id) => (state?.board?.rooms || []).find((r) => r.id === id) || { id, name: id };
 const myPlayer = () => state.players.find((p) => p.id === me);
 const isMyTurn = () => state.currentPlayer === me && !!state.turn;
+// Dragon Presence: Playable dragon. Am I the dragon? Is this a game with one?
+const isDragonP = (p) => p?.role === 'dragon';
+const iAmDragon = () => isDragonP(myPlayer());
+const playableOn = (o) => !!(o?.dragonPresence && o.dragonAwareness === 'playable');
+const seatsFor = (o) => (o?.modifiers?.largeParty ? 6 : 4) + (playableOn(o) ? 1 : 0);
 function hearts(dmg) { return '♥'.repeat(10 - dmg) + '<span style="opacity:.3">♥</span>'.repeat(dmg); }
 
 // Card text with its keywords coloured: "+2 Skill", "Draw a card", "+1 Clank!" and so on.
@@ -253,15 +332,94 @@ const KEYWORDS = [
   ['danger', 'Dragon Attack|Danger'], ['points', 'points?|pts'],
 ];
 const KW_RE = new RegExp(String.raw`([+−-]?\d+\s+)?\b(${KEYWORDS.map(([, re]) => `(${re})`).join('|')})(?!\w)`, 'g');
-function richText(text) {
-  return esc(text)
+// Card names mentioned in card text ("Andúril", "a Morgul Wound"): matched longest first, so they can be hovered to read that card
+// Rules words that are explained on hover, like card names
+const GLOSSARY = {
+  undying: ['Undying', 'When you defeat this monster, it is shuffled back into the dungeon deck at a random place instead of being discarded.'],
+};
+const GLOSS_RE = new RegExp(`\\b(?:${Object.values(GLOSSARY).map(([w]) => w).join('|')})\\b`, 'g');
+let cardRefCache = { n: -1, re: null, byName: null };
+function cardRefRe() {
+  const cards = STATIC?.cards || {};
+  const n = Object.keys(cards).length;
+  if (cardRefCache.n !== n) {
+    const byName = new Map();
+    for (const [id, d] of Object.entries(cards)) if (d?.name && d.name.length >= 4 && !byName.has(esc(d.name).toLowerCase())) byName.set(esc(d.name).toLowerCase(), id);
+    const names = [...byName.keys()].sort((a, b) => b.length - a.length).map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    cardRefCache = { n, byName, re: names.length ? new RegExp(`(?<![\\w\u00C0-\u024F])(?:${names.join('|')})(?![\\w\u00C0-\u024F])`, 'gi') : null };
+  }
+  return cardRefCache;
+}
+function richText(text, selfId, noGloss) {
+  const refs = [];
+  const { re, byName } = cardRefRe();
+  let html = esc(text);
+  if (re) html = html.replace(re, (m) => {
+    const id = byName.get(m.toLowerCase());
+    if (id === selfId) return m;
+    refs.push(`<span class="cardref" data-card="${esc(id)}" title="">${m}</span>`);
+    return `\u0001${refs.length - 1}\u0002`;
+  });
+  if (!noGloss) html = html.replace(GLOSS_RE, (m) => {
+    refs.push(`<span class="cardref glossref" data-gloss="${m.toLowerCase()}" title="">${m}</span>`);
+    return `\u0001${refs.length - 1}\u0002`;
+  });
+  return html
     .replace(KW_RE, (m, num, word, ...groups) => {
       const i = groups.slice(0, KEYWORDS.length).findIndex((g) => g !== undefined);
       return `<b class="kw kw-${KEYWORDS[i][0]}">${m}</b>`;
     })
-    .replace(/\b(Defeat|Arrive|Acquire):/g, '<b class="kw-when">$1:</b>');
+    .replace(/\b(Defeat|Arrive|Acquire):/g, '<b class="kw-when">$1:</b>')
+    .replace(/\u0001(\d+)\u0002/g, (_, i) => refs[i]);
+}
+// Hovering a card name in card text shows that card below and to the right of the cursor. The popup can be
+// moused into (it stays open), and a card named inside it opens another popup on top, as deep as you like.
+{
+  const tips = []; // open popups, outermost first: { el, ref }
+  let openTimer = null, trimTimer = null, mx = 0, my = 0;
+  const close = (t) => {
+    t.el.classList.remove('on');
+    setTimeout(() => t.el.remove(), 160);
+  };
+  const trim = (keep) => { while (tips.length > keep) close(tips.pop()); };
+  const open = (ref, depth) => {
+    const d = STATIC?.cards?.[ref.dataset.card], g = GLOSSARY[ref.dataset.gloss];
+    if (!d && !g) return;
+    trim(depth);
+    const el = document.createElement('div');
+    el.className = 'cardtip'; el.setAttribute('role', 'tooltip');
+    el.style.zIndex = 80 + depth;
+    el.innerHTML = d ? cardHTML(d) : `<div class="gloss"><b>${esc(g[0])}</b>${richText(g[1], null, true)}</div>`;
+    el.querySelector('.card')?.removeAttribute('title');
+    document.body.appendChild(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    let x = mx + 14, y = my + 18;
+    if (x + w > innerWidth - 8) x = Math.max(8, mx - w - 14);
+    if (y + h > innerHeight - 8) y = Math.max(8, my - h - 12);
+    el.style.left = `${x}px`; el.style.top = `${y}px`;
+    tips.push({ el, ref });
+    requestAnimationFrame(() => requestAnimationFrame(() => el.classList.add('on')));
+  };
+  document.addEventListener('mousemove', (e) => { mx = e.clientX; my = e.clientY; }, { passive: true });
+  document.addEventListener('mouseover', (e) => {
+    const inTip = e.target.closest?.('.cardtip');
+    const level = inTip ? tips.findIndex((t) => t.el === inTip) : -1;
+    const depth = level + 1; // popups to keep: the one under the cursor and those beneath it
+    const ref = e.target.closest?.('.cardref');
+    clearTimeout(trimTimer);
+    if (!ref || tips[depth]?.ref !== ref) clearTimeout(openTimer);
+    if (ref && tips[depth]?.ref !== ref) {
+      openTimer = setTimeout(() => open(ref, depth), 180);
+      return;
+    }
+    // leaving a name for its popup crosses a small gap: wait a moment before closing anything
+    const keep = ref ? depth + 1 : depth;
+    if (tips.length > keep) trimTimer = setTimeout(() => trim(keep), 300);
+  });
+  document.addEventListener('scroll', (e) => { if (!e.target.closest?.('.cardtip')) { clearTimeout(openTimer); trim(0); } }, true);
 }
 
+const TRAIT_NAMES = { hobbit: 'Hobbit', dwarf: 'Dwarf', elf: 'Elf', ring: 'Ring' }; // Middle-earth card traits
 function cardHTML(def, { cost, count, buttons = '', playable = false, small = false, cls = '', attrs = '' } = {}) {
   const kind = def.reserve ? 'reserve ' + def.kind : def.kind;
   const c = cost ?? def.cost;
@@ -270,10 +428,12 @@ function cardHTML(def, { cost, count, buttons = '', playable = false, small = fa
     + (def.danger ? '<span class="badge danger-ic" title="Danger: each dragon attack draws 1 extra cube while this is in the row">☠</span>' : '');
   const art = artFor(def);
   const subtype = def.kind === 'monster' ? 'Monster' : def.kind === 'device' ? 'Device' : def.tags.includes('gem') ? 'Gem' : def.tags.includes('companion') ? 'Companion' : def.tags.includes('equipment') ? 'Item' : '';
+  const traits = (def.tags || []).filter((t) => TRAIT_NAMES[t]).map((t) => TRAIT_NAMES[t]);
+  const subline = [subtype, ...traits].filter(Boolean).join(' · ');
   return `<div class="card ${kind} ${art} ${playable ? 'playable' : ''} ${cls}" title="${esc(def.text)}" ${attrs}>
     <div class="banner"><span>${esc(def.name)}</span><span>${count != null ? `<span class="count">×${count}</span>` : ''}</span></div>
-    ${subtype ? `<div class="subtype">${subtype}</div>` : ''}
-    <div class="body">${richText(def.text)}</div>
+    ${subline ? `<div class="subtype">${subline}</div>` : ''}
+    <div class="body">${richText(def.text, def.id)}</div>
     ${buttons ? `<div class="act">${buttons}</div>` : ''}
     <div class="foot"><span class="pts">${def.points ? def.points + ' pts' : ''}</span><span class="fr">${badges}${costLabel ? `<span class="cost">${costLabel}</span>` : ''}</span></div>
   </div>`;
@@ -288,7 +448,7 @@ function renderDeckList() {
   if (!$('dlSheet').classList.contains('open') || !state?.dungeonStart) return;
   const left = state.dungeonLeft || {}, start = state.dungeonStart;
   const n = (id) => left[id] || 0;
-  const ids = Object.keys(start).filter((id) => STATIC.cards[id]);
+  const ids = [...new Set([...Object.keys(start), ...Object.keys(left)])].filter((id) => STATIC.cards[id]); // cards can change in the deck (Lure of the Ring)
   const sum = (f) => ids.reduce((s, id) => s + (f(STATIC.cards[id]) ? n(id) : 0), 0);
   $('dlSummary').innerHTML = `<span><b>${state.dungeonDeckCount}</b> left</span><span title="Cards with a dragon symbol: the dragon attacks when one enters the row"><img src="assets/dragon.svg" alt="Dragon symbols"> <b>${sum((d) => d.dragon)}</b></span><span title="Danger cards: each makes dragon attacks draw an extra cube">☠ <b>${sum((d) => d.danger)}</b></span>`;
   const match = (id) => { const d = STATIC.cards[id]; return (dlGone || n(id)) && (!dlQuery || `${d.name} ${d.text}`.toLowerCase().includes(dlQuery)); };
@@ -296,8 +456,8 @@ function renderDeckList() {
     const d = STATIC.cards[id], open = dlOpen.has(id);
     const cost = d.kind === 'monster' ? `⚔ ${d.swords}` : `${d.cost}`;
     return `<button class="dl-row ${n(id) ? '' : 'gone'} ${open ? 'open' : ''}" data-id="${esc(id)}" aria-expanded="${open}">
-      <span class="dl-n">${n(id)}<small>/${start[id]}</small></span>
-      <span class="dl-name">${esc(d.name)}${open ? `<span class="dl-text">${richText(d.text)}</span>` : ''}</span>
+      <span class="dl-n">${n(id)}${start[id] != null ? `<small>/${start[id]}</small>` : ''}</span>
+      <span class="dl-name">${esc(d.name)}${open ? `<span class="dl-text">${richText(d.text, d.id)}</span>` : ''}</span>
       <span class="dl-ic">${d.dragon ? '<img src="assets/dragon.svg" alt="Dragon" title="Dragon symbol">' : ''}${d.danger ? '<i title="Danger">☠</i>' : ''}<span class="dl-cost ${d.kind}" title="${d.kind === 'monster' ? 'Swords to defeat' : 'Skill cost'}">${cost}</span></span>
     </button>`;
   };
@@ -328,6 +488,77 @@ let seenAttack, seenCode, wasMyTurn = false, bannerBusy = false;
 // Personal warnings (e.g. the dragon has found you) pop up until dismissed.
 let seenAlert = 0, seenAlertCode;
 const alertQueue = [];
+// Still your turn: if the player whose turn it is does nothing for a while (people miss that a potion or
+// a postponed choice is keeping their turn open), a banner says what is left and a knock-and-chime sounds,
+// heard even from another tab. It repeats, less often, until they act.
+const NUDGE_FIRST_MS = 25000, NUDGE_AGAIN_MS = 45000;
+const nudge = { since: Date.now(), count: 0, key: null, flash: null };
+const nudgeReset = () => { nudge.since = Date.now(); nudge.count = 0; hideNudge(); };
+addEventListener('pointerdown', nudgeReset, { capture: true });
+addEventListener('keydown', nudgeReset, { capture: true });
+function waitingOnMe() {
+  // only in a game under way that is on screen, while connected (a lost connection or a game that is gone
+  // can leave an old state behind under the lobby)
+  if (!state || state.phase !== 'playing' || state.spectator || ws?.readyState !== 1) return false;
+  if ($('game').classList.contains('hidden') || !$('lobby').classList.contains('hidden')) return false;
+  return state.pending ? state.pending.pid === me && !state.pending.spectating : isMyTurn();
+}
+function nudgeCheck() {
+  const key = waitingOnMe() ? `${state.code}:${state.turnNumber}:${state.pending ? 'p' : 't'}` : null;
+  if (key !== nudge.key) { nudge.key = key; nudge.since = Date.now(); nudge.count = 0; hideNudge(); } // a new turn or prompt
+  if (!key || window.tutorialActive?.()) return;
+  if (Date.now() - nudge.since < (nudge.count ? NUDGE_AGAIN_MS : NUDGE_FIRST_MS)) return;
+  nudge.since = Date.now(); nudge.count++;
+  showNudge();
+}
+setInterval(nudgeCheck, 1000);
+function nudgeText() {
+  if (state.pending) return ['A choice is waiting for you', esc(state.pending.title || 'Pick an option to carry on.')];
+  const p = myPlayer(), L = state.legal || {};
+  if (p?.hand?.length) return ['It is still your turn', `You have ${plural(p.hand.length, 'card')} left to play.`];
+  const potions = (L.usefulSecrets || []).map((u) => p.secrets.find((sx) => sx.uid === u)).filter(Boolean).map((sx) => esc(sdef(sx.id).name));
+  if (potions.length) return ['It is still your turn', `You can still use ${potions.join(', ')}. Use ${potions.length > 1 ? 'them' : 'it'}, or press End turn.`];
+  if (L.deferred?.length) return ['It is still your turn', `You postponed a choice: ${esc(L.deferred[0].title)}. Take it up, or press End turn.`];
+  return ['It is still your turn', 'You can still move, buy or fight. Press End turn when you are done.'];
+}
+// what you could still do this turn: the End turn button's tooltip lists all of it, and pressing End turn asks
+// first when something worth not wasting is left (a potion that would help, a postponed choice, Boots for an
+// open tunnel, an Artifact to take)
+function endTurnLeft(p, t, L) {
+  const left = [];
+  if (!L) return left;
+  const add = (text, warn = false) => left.push({ text, warn });
+  const moves = (L.moves || []).filter((m) => m.ok).length;
+  if (moves) add(`Move: ${plural(moves, 'tunnel')} open${t?.boots ? ` (${plural(t.boots, 'Boot')})` : ''}`, !!t?.boots);
+  if (L.teleports?.length) add(`Teleport to ${plural(L.teleports.length, 'room')}`, true);
+  if (L.canTakeArtifact) add('Take the Artifact here', true);
+  const buys = (L.acquirable?.length || 0) + (L.reserveBuy?.length || 0);
+  if (buys) add(`Buy: ${plural(buys, 'card')} affordable (${t?.skill ?? 0} Skill)`);
+  if (L.canBuy?.length) add(`Market: buy ${L.canBuy.map((k) => ({ masterKey: 'a Master Key', backpack: 'a Backpack', crown: 'a Crown' })[k] || k).join(' or ')} (${p.gold} Gold)`);
+  if (L.fightable?.length) add(`Fight: ${plural(L.fightable.length, 'monster')} (${t?.swords ?? 0} Swords)`);
+  else if (L.canFightGoblin) add(`Fight the Goblin (${t?.swords ?? 0} Swords)`);
+  const potions = (L.usefulSecrets || []).map((u) => p.secrets.find((sx) => sx.uid === u)).filter(Boolean).map((sx) => sdef(sx.id).name);
+  if (potions.length) add(`Use ${potions.join(', ')}`, true);
+  for (const d of L.deferred || []) add(`Postponed: ${d.title} (lapses if you end now)`, true);
+  return left;
+}
+const endTurnTip = (left) => left.length ? 'You can still:\n• ' + left.map((x) => x.text).join('\n• ') : 'Nothing left to do — end your turn';
+function showNudge() {
+  const [title, text] = nudgeText();
+  const el = $('nudgeNote');
+  el.innerHTML = `<span class="ni">⏳</span><div><b>${title}</b><span>${text}</span></div>`;
+  el.classList.remove('hidden', 'show'); void el.offsetWidth; el.classList.add('show');
+  window.Sound?.alert('nudge');
+  // flash the tab title so a player in another tab notices
+  clearInterval(nudge.flash);
+  let on = false;
+  nudge.flash = setInterval(() => { on = !on; document.title = on ? '⏳ Your turn!' : 'Clank!'; }, 900);
+}
+function hideNudge() {
+  $('nudgeNote')?.classList.add('hidden');
+  if (nudge.flash) { clearInterval(nudge.flash); nudge.flash = null; if (state) document.title = (isMyTurn() ? '● ' : '') + 'Clank!'; }
+}
+
 // "The dragon heard you": a short warning that does not block play
 let heardTimer;
 function showHeard(a) {
@@ -370,9 +601,40 @@ function announce() {
   seenAttack = Math.max(seenAttack, state.attackSeq ?? 0);
   showNextBanner();
   const mine = isMyTurn();
-  if (mine && !wasMyTurn && state.phase === 'playing') { toast('Your turn!', 'gold'); }
+  if (mine && !wasMyTurn && state.phase === 'playing') { toast('Your turn!', 'gold'); window.Sound?.play('turn'); }
   wasMyTurn = mine;
-  document.title = (mine ? '● ' : '') + 'Clank!';
+  if (!nudge.flash) document.title = (mine ? '● ' : '') + 'Clank!';
+}
+// Dragon Presence: walk the token through the rooms it moved through, one step at a time, instead of
+// letting it jump straight to where the server says it ended up.
+const DRAGON_STEP_MS = 650;
+const walk = { game: null, seen: 0, queue: [], room: undefined, timer: null };
+function dragonWalk() {
+  const dt = state?.dragonToken;
+  if (!dt || walk.game !== state.code) { // a new game (or none): start from where it is, nothing to replay
+    clearTimeout(walk.timer);
+    Object.assign(walk, { game: state?.code ?? null, seen: dt?.moves?.at(-1)?.seq || 0, queue: [], room: undefined, timer: null });
+    return;
+  }
+  for (const m of dt.moves || []) if (m.seq > walk.seen) walk.queue.push(m);
+  walk.seen = Math.max(walk.seen, dt.moves?.at(-1)?.seq || 0);
+  if (walk.room === undefined && walk.queue.length) { // start a walk from the first step's room
+    walk.room = walk.queue[0].from;
+    walk.timer = setTimeout(dragonStepShown, DRAGON_STEP_MS / 2);
+  }
+  dt.serverRoom = dt.room; dt.serverHidden = dt.hidden;
+  if (walk.room !== undefined) { dt.room = walk.room; dt.hidden = walk.room == null || undefined; }
+}
+function dragonStepShown() {
+  const m = walk.queue.shift();
+  walk.stepAt = Date.now();
+  walk.room = walk.queue.length ? m.to : undefined; // after the last step, the server's room stands
+  if (walk.queue.length) walk.timer = setTimeout(dragonStepShown, DRAGON_STEP_MS);
+  const dt = state?.dragonToken;
+  if (!dt) return;
+  if (walk.room === undefined) { dt.room = dt.serverRoom; dt.hidden = dt.serverHidden; }
+  else { dt.room = walk.room; dt.hidden = walk.room == null || undefined; }
+  render();
 }
 function render() {
   if (!state) return;
@@ -382,10 +644,12 @@ function render() {
     $('waitCode').textContent = state.code;
     $('shareLink').textContent = `${location.origin}/?g=${state.code}`;
     const host = state.players[0].id === me;
-    $('waitPlayers').innerHTML = state.players.map((p, i) => `<li style="border-color:${COLOR[p.color]}"><span>${esc(p.name)}${i === 0 ? ' <em>host</em>' : ''}${p.id === me ? ' <em>you</em>' : ''}${p.bot ? ` <em>${esc(p.botStyle || 'computer')}</em>` : ''}</span>${host && i > 0 ? `<button class="kick" data-kick="${p.id}" title="Remove ${esc(p.name)} from the game">${p.bot ? 'Remove' : 'Kick'}</button>` : ''}</li>`).join('')
-      + (host && state.players.length < (state.options?.modifiers?.largeParty ? 6 : 4) ? `<li class="addbot"><button id="addBot" title="Add a computer-controlled player">＋ Add a bot player</button></li>` : '');
+    $('waitPlayers').innerHTML = state.players.map((p, i) => `<li style="border-color:${COLOR[p.color]}"><span class="who" data-profile="${p.id}" title="${p.bot ? 'A computer player' : `See ${esc(p.name)}'s record`}">${esc(p.name)}${i === 0 ? ' <em>host</em>' : ''}${p.id === me ? ' <em>you</em>' : ''}${p.bot ? ` <em>${esc(p.botStyle || 'computer')}</em>` : ''}</span>${host && i > 0 ? `<button class="kick" data-kick="${p.id}" title="Remove ${esc(p.name)} from the game">${p.bot ? 'Remove' : 'Kick'}</button>` : ''}</li>`).join('')
+      + (host && state.players.length < seatsFor(state.options) ? `<li class="addbot"><button id="addBot" title="Add a computer-controlled player">＋ Add a bot player</button></li>` : '');
     if ($('addBot')) $('addBot').onclick = () => send({ type: 'addBot' });
-    $('seatHint').textContent = state.options?.modifiers?.largeParty ? 'Seats up to 6 (4-6 players).' : '2–4 players recommended (tick 4-6 players for more).';
+    $('waitPlayers').querySelectorAll('[data-profile]').forEach((el) => { el.onclick = () => { const p = state.players.find((x) => x.id === el.dataset.profile); if (p) showProfile(p); }; });
+    $('seatHint').textContent = (state.options?.modifiers?.largeParty ? 'Seats up to 6 (4-6 players).' : '2–4 players recommended (tick 4-6 players for more).')
+      + (playableOn(state.options) ? ` Playable dragon: one more seat, at least 3 players, and one of you plays the dragon.` : '');
     $('waitPlayers').querySelectorAll('[data-kick]').forEach((b) => { b.onclick = () => { if (state.players.find((x) => x.id === b.dataset.kick)?.bot) return send({ type: 'kick', playerId: b.dataset.kick }); askConfirm(`Remove ${b.title.replace('Remove ', '').replace(' from the game', '')} from the game?`, { ok: 'Kick', danger: true }).then((yes) => { if (yes) send({ type: 'kick', playerId: b.dataset.kick }); }); }; });
     $('startBtn').disabled = !host;
     const o = state.options || {};
@@ -407,16 +671,22 @@ function render() {
       + (o.dragonPresence ? `<span class="opt-l">Awareness</span>` + seg('dragonAwareness', o.dragonAwareness || 'stirring', [
         ['slumbering', 'Slumbering', 'Drowsy: moves 1 room a round, only hears Clank! within 3 rooms, forgets fast, and loses a thief\'s scent after 1 round'],
         ['stirring', 'Stirring', 'Restless: moves 1 room a round (2 once someone escapes), hears the whole Depths, and follows a found thief\'s scent for 2 rounds'],
-        ['awake', 'Wide awake', 'Ravenous: moves 2 rooms a round (3 once someone escapes), remembers noise longer, and follows a found thief\'s scent for 3 rounds']], 'wide') : '')
+        ['awake', 'Wide awake', 'Ravenous: moves 2 rooms a round (3 once someone escapes), remembers noise longer, and follows a found thief\'s scent for 3 rounds'],
+        ['playable', 'Playable dragon', 'One player is the dragon (one extra seat, 3+ players, Darkness on). Each turn it drafts one of five cards into its dragon deck, plays one card and moves 1 room (2 once someone escapes). It knows the map but only sees changes in the Depths near it, never sees the surface, sees thieves only in its own room, hears where Clank! is made, and sees the tunnels of a thief whose scent it has. It wins (alongside the best thief) if the thieves average under 30 points, a lost thief scoring 0.']], 'wide')
+        + (playableOn(o) ? `<span class="opt-l">The dragon</span><div class="deck-pick">${host ? `<select id="dragonSeatSel" title="Who plays the dragon">${[['randomHuman', 'Random person (no bots)'], ['random', 'Random player (bots too)'], ...state.players.map((p) => [p.id, p.name])].map(([v, l]) => `<option value="${esc(v)}" ${(o.dragonSeat || 'random') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `<b>${esc(state.players.find((p) => p.id === o.dragonSeat)?.name || (o.dragonSeat === 'randomHuman' ? 'Random person (no bots)' : 'Random player (bots too)'))}</b>`}</div>` : '') : '')
       + (state.players.some((p) => p.bot) ? `<span class="opt-l">Bots</span>`
         + seg('botLevel', o.botLevel || 'medium', [['easy', 'Easy', 'Sloppy: misjudges cards, wounds and prompts'], ['medium', 'Medium', 'Solid, straightforward play'], ['hard', 'Hard', 'Plans detours and races rivals to artifacts']])
         + seg('botPace', o.botPace || 'mixed', [['reckless', 'Reckless', 'Bots grab the nearest artifact and run: shorter games'], ['mixed', 'Mixed', 'A mix of fast and slow bots'], ['patient', 'Patient', 'Bots build their decks and delve deep: longer games']]) : '');
     if ($('deckSel')) { $('deckSel').onchange = (e) => send({ type: 'option', key: 'deck', value: e.target.value }); if (!deckList) loadDeckList(); }
     if ($('addonBtn')) $('addonBtn').onclick = () => setAddonMenu(!addonMenuOpen);
+    if ($('dragonSeatSel')) $('dragonSeatSel').onchange = (e) => send({ type: 'option', key: 'dragonSeat', value: e.target.value });
     $('options').querySelectorAll('[data-addon]').forEach((b) => { b.onchange = () => { const next = new Set(chosen); if (b.checked) next.add(b.dataset.addon); else next.delete(b.dataset.addon); send({ type: 'option', key: 'addons', value: [...next] }); }; });
     const mods = o.modifiers || {};
-    $('modifiers').innerHTML = `<h3>Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
-      + (host ? '<p class="muted">Picking a deck or add-on switches on what it asks for.</p>' : '');
+    $('modifiers').innerHTML = `<h3>Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''} ${id === 'largeParty' ? 'wide' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${id === 'darkness' && playableOn(o) ? 'disabled title="A playable dragon needs Darkness"' : dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
+      + (host ? '<p class="muted">Picking a deck or add-on switches on what it asks for.</p>' : '')
+      + `<h3>Secrets</h3><label class="mod wide ${o.extraSecrets ? 'on' : ''}" title="${esc(EXTRA_SECRETS)}"><input type="checkbox" data-opt-check="extraSecrets" ${o.extraSecrets ? 'checked' : ''} ${dis}><span><b>Extra secrets</b><small>More secret tokens, mixed in with the rulebook's.</small></span></label>`
+      + `<p class="muted">${esc(secretPoolNote(o))}</p>`;
+    $('modifiers').querySelectorAll('[data-opt-check]').forEach((el) => { el.onchange = () => send({ type: 'option', key: el.dataset.optCheck, value: el.checked }); });
     $('modifiers').querySelectorAll('[data-mod]').forEach((el) => { el.onchange = () => send({ type: 'option', key: el.dataset.mod, value: el.checked }); });
     $('options').querySelectorAll('[data-opt]').forEach((b) => { b.onclick = () => send({ type: 'option', key: b.dataset.opt, value: b.dataset.opt === 'dragonPresence' ? b.dataset.val === '1' : b.dataset.val }); });
     return;
@@ -435,8 +705,12 @@ function render() {
 function renderPlayers() {
   $('players').classList.toggle('many', state.players.length > 4);
   $('players').innerHTML = state.players.map((p) => {
-    const st = p.status === 'in' ? room(p.room).name : p.status === 'escaped' ? 'Escaped the dungeon' : p.koRescued ? 'Knocked out · rescued' : 'Knocked out · lost';
-    const secretIcons = p.secrets.map((sx) => ({ chalice: '🏆', dragon_egg: '🥚', treasure: '💰', greater_treasure: '💰' }[sx.id] || '🧪')).join('');
+    if (isDragonP(p)) return `<div class="pl dragon-pl ${p.id === state.currentPlayer ? 'current' : ''}" title="${esc(p.name)} plays the dragon${p.connected ? '' : ' · disconnected'}">
+      <div class="av" style="background:#2a0b07"><img src="assets/dragon.svg" alt=""></div>
+      <div style="min-width:0;flex:1"><div class="nm"><span>${esc(p.name)}${p.id === me ? ' ✦' : ''}${p.connected ? '' : ' ⚠'}</span><span class="g">🐉 Dragon</span></div>
+      <div class="r3"><div class="st">Hunting the Depths · deck ${p.deckCount + p.discard.length + (p.handCount || 0) + p.playArea.length} cards</div></div></div></div>`;
+    const st = p.status === 'in' ? (p.room == null ? 'Somewhere in the dark' : room(p.room).name) : p.status === 'escaped' ? 'Escaped the dungeon' : p.koRescued ? 'Knocked out · rescued' : 'Knocked out · lost';
+    const secretIcons = p.secrets.map((sx) => secretIcon(sx.id)).join('');
     const loot = [...p.artifacts.map((a) => `🏺${a}`), p.monkeyIdols ? `🐒${p.monkeyIdols}` : '', p.items.masterKey ? '🔑' : '', p.items.backpack ? '🎒' : '', ...p.items.crowns.map((c) => `👑${c}`), p.mastery ? '🏅' : '', secretIcons].filter(Boolean).join(' ');
     const hp = Array.from({ length: 10 }, (_, i) => `<i class="${i < 10 - p.damage ? '' : 'off'}"></i>`).join('');
     const cubes = Array.from({ length: Math.min(p.clankArea, 8) }, () => `<i style="background:${COLOR[p.color]}"></i>`).join('') + (p.clankArea > 8 ? `<b>+${p.clankArea - 8}</b>` : '');
@@ -503,7 +777,7 @@ function showCards(p, focus) {
   ].join('');
   const loot = [];
   for (const v of p.artifacts) loot.push(`🏺 Artifact <b>${v}</b>`);
-  for (const sx of p.secrets) { const d = sdef(sx.id); loot.push(`${d.points ? '🏆' : '🧪'} ${esc(d.name)}${d.points ? ` <b>${d.points}</b>` : ''}`); }
+  for (const sx of p.secrets) { const d = sdef(sx.id); loot.push(`${secretIcon(sx.id)} ${esc(d.name)}${d.points ? ` <b>${d.points}</b>` : ''}`); }
   if (p.monkeyIdols) loot.push(`🐒 Monkey Idol ×${p.monkeyIdols} <b>${p.monkeyIdols * 5}</b>`);
   if (p.items.masterKey) loot.push(`🔑 Master Key <b>5</b>`);
   if (p.items.backpack) loot.push(`🎒 Backpack <b>5</b>`);
@@ -512,8 +786,13 @@ function showCards(p, focus) {
   const b = p.scoreBreakdown;
   const bd = b ? `<div class="breakdown">${[['Artifacts', b.artifacts], ['Secrets', b.secrets], ['Idols', b.monkeyIdols], ['Items', b.items], ['Gold', b.gold], ['Cards', b.cards + b.bonus], ['Mastery', b.mastery]].map(([k, v]) => `<span>${k} <b>${v}</b></span>`).join('')}</div>` : '';
   $('viewerTitle').innerHTML = `<span class="vt"><i class="av" style="background:${COLOR[p.color]}">${esc(p.name[0].toUpperCase())}</i>${esc(p.name)}${p.id === me ? ' <em>(you)</em>' : ''}${p.bot ? ` <em>${esc(p.botStyle || 'computer')} · ${esc(state.options?.botLevel || 'medium')}</em>` : ''}<small>${st}${p.onCountdown ? ' · on countdown' : ''}${p.connected ? '' : ' · disconnected'}</small></span><button id="viewerClose" class="defer">✕ Close</button>`;
+  const career = p.bot || !p.profileId ? careerHTML(null, { bot: p.bot })
+    : careerHTML(cachedProfile(p.profileId), { mine: p.id === me, loading: !profileCache.has(p.profileId) });
+  if (!p.bot && p.profileId && !profileFresh(p.profileId)) loadProfile(p.profileId).then(() => {
+    if (!$('viewer').classList.contains('hidden') && $('viewer').dataset.pid === p.id) { const box = $('viewer').querySelector('.modal-box'), y = box.scrollTop; showCards(p); box.scrollTop = y; }
+  });
   const backs = (n) => Array.from({ length: n }, () => '<div class="card back"><img src="assets/dragon.svg" alt=""></div>').join('');
-  $('viewerBody').innerHTML = (p.bot && p.botAbout ? `<p class="botabout"><b>${esc(p.botStyle)}</b> ${esc(p.botAbout)}</p>` : '') + `<div class="pstats">${stats}</div>${bd}<div class="vsec"><h4>Loot</h4><div class="lootlist">${loot.length ? loot.map((x) => `<span>${x}</span>`).join('') : '<span class="muted">nothing yet</span>'}</div></div>`
+  $('viewerBody').innerHTML = (p.bot && p.botAbout ? `<p class="botabout"><b>${esc(p.botStyle)}</b> ${esc(p.botAbout)}</p>` : '') + `<div class="pstats">${stats}</div>${bd}<div class="vsec"><h4>Loot</h4><div class="lootlist">${loot.length ? loot.map((x) => `<span>${x}</span>`).join('') : '<span class="muted">nothing yet</span>'}</div></div>` + career + deckGlanceHTML(p)
     + sections.map(([title, cards, note, grouped]) => `<div class="vsec"><h4>${title} <span class="muted">${note}</span></h4><div class="cards small">${title === 'Hand' && !p.hand && p.handCount ? backs(p.handCount) : cards.length ? (grouped ? groupCards(cards).map((g) => cardHTML(g.def, { count: g.n > 1 ? g.n : undefined })).join('') : cards.map((c) => cardHTML(cdef(c))).join('')) : '<span class="muted">empty</span>'}</div></div>`).join('');
   $('viewer').dataset.pid = p.id;
   const wasOpen = !$('viewer').classList.contains('hidden');
@@ -521,11 +800,41 @@ function showCards(p, focus) {
   $('viewerClose').onclick = () => closeModal('viewer');
   if (focus && !wasOpen) [...$('viewerBody').querySelectorAll('.vsec h4')].find((h) => h.textContent.startsWith(focus))?.scrollIntoView({ block: 'start' });
 }
+// The dragon bag, left of the rage track: hover it for the cubes of each colour inside.
+const BAG_ICON = `<svg class="bagsvg" viewBox="0 0 32 32" aria-hidden="true">
+  <path class="flap" d="M12.5 10 L10 4.5 L14 6.5 L16 3.5 L18 6.5 L22 4.5 L19.5 10 Z"/>
+  <path class="body" d="M12 10.5 C6 14 4 20 5.5 24.5 C7 28.5 11 29.5 16 29.5 C21 29.5 25 28.5 26.5 24.5 C28 20 26 14 20 10.5 Z"/>
+  <path class="shine" d="M9 19 C9 16.5 10.5 14.5 12.5 13"/>
+  <rect class="tie" x="11" y="9" width="10" height="3" rx="1.5"/>
+  <path class="cord" d="M21 10.5 C24 11.5 24.5 14 23 16"/>
+</svg>`;
+function renderBag() {
+  const el = $('dragonBag');
+  if (!state.bag) { el.innerHTML = ''; return; }
+  const total = state.bag.total;
+  const rows = [{ name: 'Dragon', color: '#151515', n: state.bag.black, black: true },
+    ...state.players.filter((p) => !isDragonP(p)).map((p) => ({ name: p.id === me ? `${p.name} (you)` : p.name, color: COLOR[p.color], n: p.inBag }))];
+  const pct = (n) => (total ? Math.round((n / total) * 100) : 0);
+  const draws = Math.min(state.rageValue + state.danger, total);
+  const split = rows.filter((r) => r.n).map((r) => `<i class="${r.black ? 'blk' : ''}" style="background:${r.color};flex:${r.n}" title="${esc(r.name)}: ${r.n}"></i>`).join('');
+  const cube = (r) => `<i class="cube${r.black ? ' blk' : ''}" style="--c:${r.color}"></i>`;
+  const body = rows.map((r) => `<div class="bagrow${r.n ? '' : ' none'}">
+      <div class="bh"><i class="cube${r.black ? ' blk' : ''}" style="--c:${r.color}"></i><span class="bn">${esc(r.name)}</span><b>${r.n}</b><span class="bp">${pct(r.n)}%</span></div>
+      ${r.n ? `<div class="bc">${Array.from({ length: r.n }, () => cube(r)).join('')}</div>` : ''}</div>`).join('');
+  el.innerHTML = `<button id="bagBtn" class="bagbtn" title="The dragon bag (${total} cubes): hover to see inside">${BAG_ICON}<span class="bagn">${total}</span></button>
+    <div class="bagpop" role="tooltip">
+      <div class="bagtop"><span>Dragon bag</span><b>${total} cube${total === 1 ? '' : 's'}</b></div>
+      <div class="bagsplit">${split}</div>
+      ${body}
+      <p class="bagfoot">Next attack draws <b>${draws}</b>${state.setAside ? ` · <b>${state.setAside}</b> black set aside` : ''}<br>A thief's own cubes hurt them when drawn; black ones miss.</p>
+    </div>`;
+}
 function renderDragon() {
-  const track = STATIC.rules.rageTrack.map((v, i) => `<b class="${i === state.rage ? 'on' : i < state.rage ? 'past' : ''}">${v}</b>`).join('');
+  const track = (state.rageTrack || STATIC.rules.rageTrack).map((v, i) => `<b class="${i === state.rage ? 'on' : i < state.rage ? 'past' : ''}">${v}</b>`).join('');
   const cd = state.countdown ? `<div class="dm">⏳ ${esc(state.players.find((p) => p.id === state.countdown.pid).name)} on countdown space <b>${state.countdown.pos + 1}/5</b></div>` : '';
   $('dragon').innerHTML = `<div class="rt"><img src="assets/dragon.svg" alt="">Rage <span class="rage">${track}</span>${state.danger ? `<span title="Danger cards in the row">+${state.danger}☠</span>` : ''}</div>
     <div class="dm">Next attack draws <b>${state.rageValue + state.danger}</b> · bag <b>${state.bag.total}</b> (${state.bag.black} black) · deck <b>${state.dungeonDeckCount}</b></div>${cd}`;
+  renderBag();
 }
 
 // ---------- map zoom (scroll wheel) and pan (right-drag); scale 1 is exactly the whole board ----------
@@ -589,7 +898,17 @@ window.addEventListener('mouseup', (e) => {
 // swallow the click that ends a drag so panning never moves your thief
 $('board').addEventListener('click', (e) => { if (mapDragged) { e.stopPropagation(); e.preventDefault(); } mapDragged = false; }, true);
 
+// The deck's map background (a name from a fixed list; see BACKGROUNDS in server/game/cards/decks.js)
+function applyMapBackground() {
+  const b = STATIC?.backgrounds?.[state?.options?.deckSettings?.background];
+  const el = $('boardWrap');
+  if (!el) return;
+  el.style.setProperty('--map-bg', b ? `url(${b.url})` : '');
+  el.style.setProperty('--map-bg-opacity', b ? '.35' : '');
+}
+
 function renderBoard() {
+  applyMapBackground();
   const b = state.board;
   const G = b.geometry || { width: 1000, height: 1000, roomW: 176, roomH: 80, depthsY: 430 };
   const mp = myPlayer();
@@ -609,6 +928,7 @@ function renderBoard() {
     const t = Math.min((W / 2 + pad) / Math.abs(dx || 1e-9), (H / 2 + pad) / Math.abs(dy || 1e-9));
     return { x: from.x + dx * t, y: from.y + dy * t };
   };
+  const art = tileArt(b.rooms, state.code || '');
   let s = `<defs>
     <linearGradient id="roomShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0a10" stop-opacity=".15"/><stop offset=".45" stop-color="#0d0a10" stop-opacity=".55"/><stop offset="1" stop-color="#0d0a10" stop-opacity=".9"/></linearGradient>
     <linearGradient id="floodShade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#03141a" stop-opacity=".15"/><stop offset=".45" stop-color="#03141a" stop-opacity=".3"/><stop offset="1" stop-color="#03141a" stop-opacity=".65"/></linearGradient>
@@ -620,6 +940,7 @@ function renderBoard() {
       <use href="#ic-sword1" transform="translate(24 0) scale(-1 1)"/></symbol>
     <symbol id="ic-foot" viewBox="0 0 24 24">${FOOT_ICON_INNER}</symbol>
     <radialGradient id="lightPool"><stop offset="0" stop-color="#ffd877" stop-opacity=".55"/><stop offset=".55" stop-color="#ffb84a" stop-opacity=".22"/><stop offset="1" stop-color="#ff9a2a" stop-opacity="0"/></radialGradient>
+    <marker id="scentArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff8a4a"/></marker>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="4" markerHeight="4" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#e3d4ad"/></marker>
   </defs>
   <rect x="0" y="${G.depthsY - 2}" width="${G.width}" height="4" fill="#0d0a10"/><rect x="0" y="${G.depthsY + 2}" width="${G.width}" height="1" fill="#6a5a46" opacity=".6"/>
@@ -712,17 +1033,29 @@ function renderBoard() {
     // Darkness: a room never seen is a dark tile; a remembered one is dimmed, showing what was there when last seen
     if (r.unknown) s += `<g ${click} data-room="${r.id}" class="unexplored"><title>${title}</title><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')} unknown"/><text x="${r.x}" y="${r.y + 12}" class="rname unknown">?</text></g>`;
     else s += `<g ${click} data-room="${r.id}"${r.remembered ? ' class="remembered"' : ''}><title>${title}</title><clipPath id="clip-${r.id}"><rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12"/></clipPath>
-      <image href="assets/tiles/tile-${tileFor(r)}.jpg" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMid${tileFor(r) === 'flooded' ? 'YMax' : 'YMid'} slice" clip-path="url(#clip-${r.id})"/>
+      <image href="assets/tiles/${art.get(r.id)}.jpg" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMid${tileFor(r) === 'flooded' ? 'YMax' : 'YMid'} slice" clip-path="url(#clip-${r.id})"/>
       ${r.flooded && tileFor(r) !== 'flooded' ? `<image href="assets/tiles/flood-overlay.png" x="${rx}" y="${ry}" width="${W}" height="${H}" preserveAspectRatio="xMidYMax slice" clip-path="url(#clip-${r.id})"/>` : ''}
       <rect x="${rx}" y="${ry}" width="${W}" height="${H}" rx="12" class="${cls.join(' ')}${r.flooded ? ' flooded' : ''}"/>
       <text x="${r.x}" y="${r.y + 6}" class="rname">${esc(r.name)}</text><text x="${r.x}" y="${r.y + 26}" class="rinfo">${info.join('   ')}</text></g>`;
     if (picking) s += `<g class="pick-badge pick-${pickKind()}" pointer-events="none"><circle cx="${r.x}" cy="${ry}" r="15"/>${PICK_LOOK[pickKind()].icon(r.x, ry)}</g>`;
-    if (state.dragonToken?.room === r.id) s += `<g class="dragon-token"><title>The dragon is here. It bites thieves it finds for 1 damage, and its attacks hit anyone in this room for double damage.</title><circle cx="${rx + W - 14}" cy="${ry + 4}" r="19"/><image href="assets/dragon.svg" x="${rx + W - 30}" y="${ry - 12}" width="32" height="32"/></g>`;
-    if (state.dragonToken?.next && state.dragonToken.next === r.id && state.dragonToken.next !== state.dragonToken.room) s += `<g class="dragon-next"><title>Foreseen: the dragon moves here next</title><text x="${rx + 16}" y="${ry + H - 8}">🔮</text></g>`;
-    if (state.dragonToken?.room !== r.id && state.dragonToken?.target === r.id) s += `<g class="dragon-ear"><title>The dragon heard Clank! here and is heading this way</title><text x="${rx + W - 14}" y="${ry + 10}">👂</text></g>`;
+    if (state.dragonToken?.room === r.id) s += `<g class="dragon-token${Date.now() - (walk.stepAt || 0) < 300 ? ' step' : ''}"><title>The dragon is here. It bites thieves it finds for 1 damage, and its attacks hit anyone in this room for double damage.</title><circle cx="${rx + W - 14}" cy="${ry + 4}" r="19"/><image href="assets/dragon.svg" x="${rx + W - 30}" y="${ry - 12}" width="32" height="32"/></g>`;
+    const step = state.dragonToken?.path?.indexOf(r.id) ?? -1; // foreseen: a dashed ring on each room of its route
+    if (step >= 0) s += `<rect x="${rx - 5}" y="${ry - 5}" width="${W + 10}" height="${H + 10}" rx="16" class="dragon-path${step === 0 ? ' first' : ''}" pointer-events="none"><title>The dragon's path: step ${step + 1} of ${state.dragonToken.path.length}</title></rect>`;
+    if (state.dragonToken?.room !== r.id && state.dragonToken?.target === r.id) s += `<g class="dragon-ear"><title>${esc(dragonGoalWhy(state.dragonToken))}: it is heading this way</title><text x="${rx + W - 14}" y="${ry + 10}">👂</text></g>`;
+    // playing the dragon: where Clank! was made since your last turn (not by whom)
+    const heard = state.dragonToken?.heard?.[r.id];
+    if (heard) s += `<g class="dragon-heard" pointer-events="none"><title>You heard ${heard} Clank! here</title><circle cx="${rx + W - 14}" cy="${ry + H - 4}" r="14"/><text x="${rx + W - 14}" y="${ry + H + 1}">🔊${heard}</text></g>`;
     const here = state.players.filter((p) => p.room === r.id && p.status === 'in');
     here.forEach((p, i) => { const cx = rx + 16 + i * 24, cy = ry + 2; const cur = p.id === state.currentPlayer; s += `<g class="pawn-g">${cur ? `<circle cx="${cx}" cy="${cy}" r="11" class="pawn-ring" fill="none" stroke="${COLOR[p.color]}"/>` : ''}<circle cx="${cx}" cy="${cy}" r="11" class="pawn" fill="${COLOR[p.color]}"><title>${esc(p.name)}${cur ? ' (taking their turn)' : ''}</title></circle><text x="${cx}" y="${cy + 4}" class="pawn-l">${esc(p.name[0].toUpperCase())}</text></g>`; });
   }
+  // playing the dragon with a scent: the tunnels the thief took, newest brightest, with an arrow to where they went
+  const trail = state.dragonToken?.trail || [];
+  trail.forEach((tr, i) => {
+    const a = room(tr.from), c = room(tr.to);
+    if (a?.x == null || c?.x == null) return;
+    const p1 = edgePoint(a, c, 4), p2 = edgePoint(c, a, 4), last = i === trail.length - 1;
+    s += `<line x1="${p1.x}" y1="${p1.y}" x2="${p2.x}" y2="${p2.y}" class="scent-trail${last ? ' last' : ''}" marker-end="url(#scentArrow)" style="opacity:${(0.45 + 0.55 * (i + 1) / trail.length).toFixed(2)}" pointer-events="none"><title>The scent leads from ${esc(a.name)} to ${esc(c.name)}</title></line>`;
+  });
   // hazard labels last so they sit on top of everything
   for (const l of labels) {
     s += `<rect x="${l.x - l.w / 2}" y="${l.y - 12}" width="${l.w}" height="24" rx="7" class="tlabel-bg ${l.cls || ''}"/>`;
@@ -739,23 +1072,51 @@ function renderBoard() {
   renderHud(moves, tele);
 }
 
+// why the dragon is heading for its target room, naming whose noise (or scent) it follows
+function dragonGoalWhy(dt) {
+  const who = dt.targetBy && state.players.find((x) => x.id === dt.targetBy);
+  const name = who ? (who.id === me ? 'your' : `${who.name}'s`) : '';
+  if (dt.why === 'scent') return who ? `The dragon follows ${name} scent here` : 'The dragon follows a scent here';
+  return who ? `The dragon heard ${name} Clank! in this room` : 'The dragon heard Clank! in this room';
+}
+// the foreseen route in words (the map rings each of its rooms)
+function dragonPathText(dt) {
+  if (!dt.path.length) return 'The dragon stays put.';
+  return `The dragon's path: ${dt.path.map((id) => esc(room(id)?.name || '?')).join(' → ')}${dt.target && dt.path.at(-1) === dt.target ? '' : ' (then wherever it wanders)'}.`;
+}
 function renderHud(moves, tele) {
   const mp = myPlayer();
   if (!mp) { // spectating: where everyone is, and where the dragon is going
     const dt = state.dragonToken, cur = state.players.find((x) => x.id === state.currentPlayer);
-    const goes = dt?.next && dt.room ? `<div class="m">🔮 The dragon moves to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}${dt.target && dt.target !== dt.next ? `, heading for ${esc(room(dt.target)?.name || '?')}` : ''}.</div>` : '';
+    const goes = dt?.path && dt.room ? `<div class="m">${dragonPathText(dt)}</div>` : '';
     $('boardHud').innerHTML = `<div class="hud"><div class="k">Spectating</div><div class="v">${cur ? `${esc(cur.name)}'s turn` : 'The heist'}</div>${state.options?.modifiers?.darkness ? '<div class="m">🔦 You see the whole map, dark Depths and all.</div>' : ''}${goes}</div>`;
     return;
   }
   const r = room(mp.room);
   const t = state.turn;
   let h = '';
+  if (isDragonP(mp)) {
+    const dt = state.dragonToken || {};
+    const heard = Object.entries(dt.heard || {});
+    const scent = dt.scent ? `<div class="m hunt">👃 You have ${esc(dt.scentName || 'a thief')}'s scent for ${plural(dt.scent.rounds, 'more round')}: the glowing tunnels show where they went.</div>` : '<div class="m">👃 No scent: find a thief to pick one up.</div>';
+    const noise = heard.length ? `<div class="m">🔊 Clank! heard in ${heard.map(([id, n]) => `${esc(room(id).name)} (${n})`).join(', ')}</div>` : '<div class="m">🔊 No Clank! heard since your last turn.</div>';
+    const sense = dt.sense ? `<div class="m">👁 You sense every thief within ${plural(dt.sense, 'room')} this turn.</div>` : '';
+    const lunge = dt.lunges ? `<div class="m">⚡ +${dt.lunges} Move banked for your next turn (dragon attacks).</div>` : '';
+    const fury = state.legal?.canFury ? '<div class="m hunt">🔥 No thief is left in the Depths: instead of a card you can breathe fire into a room above (2 damage to each thief there).</div>' : '';
+    h += `<div class="hud"><div class="k">You are the dragon in</div><div class="v">${esc(room(dt.room).name || '?')}</div>${scent}${noise}${sense}${lunge}${fury}<div class="m muted">You see the Depths rooms next to you, but thieves only in your own room. The surface is hidden from you: it shows as it was at the start.</div></div>`;
+    if (isMyTurn() && !state.pending && t?.dragon) {
+      const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${esc(room(m.to).name)}</b><span>${m.ok ? '1 Move' : m.reason}</span></div>`).join('');
+      h += `<div class="hud tunnels"><div class="k">${t.moves ? `${plural(t.moves, 'Move')} left` : 'No Moves left'}${t.played ? '' : ' · play a card'}</div>${rows}</div>`;
+    } else if (state.pending && state.pending.pid !== me) h += `<div class="hud"><div class="m">${esc(state.players.find((p) => p.id === state.pending.pid)?.name)} is deciding…</div></div>`;
+    $('boardHud').innerHTML = h;
+    return;
+  }
   if (mp.status === 'in') {
     const feats = [r.crystal ? '💎 Crystal cave' : '', r.market ? '🛒 Market' : '', r.fountain ? '⛲ Fountain' : '', r.flooded ? '🌊 Flooded' : '', r.depths ? 'in the Depths' : '', r.start ? 'outside the dungeon' : ''].filter(Boolean).join(' · ');
     const dt = state.dragonToken;
     const scent = dt?.scent?.pid === me && dt.room !== mp.room ? `<div class="m hunt">🐉 The dragon has your scent: it can follow you for ${plural(dt.scent.rounds, 'more round')} even if you stay quiet. The surface is safe.</div>` : '';
-    const coming = dt && dt.room !== mp.room && dt.target === mp.room ? '<div class="m hunt">🐉 The dragon heard noise in this room and is heading here.</div>' : '';
-    const seen = dt?.next ? `<div class="m">🔮 The dragon will move to ${esc(room(dt.next)?.name || '?')} next${dt.next === dt.room ? ' (it stays put)' : ''}.</div>` : '';
+    const coming = dt && dt.room !== mp.room && dt.target === mp.room ? `<div class="m hunt">🐉 ${esc(dragonGoalWhy(dt))}: it is heading here.</div>` : '';
+    const seen = dt?.path ? `<div class="m">${dragonPathText(dt)}</div>` : '';
     const hunt = !dt ? '' : dt.room === mp.room ? `<div class="m hunt">🐉 The dragon is in this room: its attacks hit you for double damage. Get away!${isMyTurn() && t?.fleeBoots ? ` (+${t.fleeBoots} Boot this turn to flee)` : ''}</div>`
       : (b => b.tunnels.some((tn) => !tn.collapsed && !tn.cart && ((tn.from === mp.room && tn.to === dt.room) || (tn.to === mp.room && tn.from === dt.room))))(state.board) ? '<div class="m hunt near">🐉 The dragon is in the next room. Keep quiet.</div>' : '';
     const air = isMyTurn() && t?.noAir ? `<div class="m air">🫧 Out of air: reach a dry room this turn${t.flags.waterBreathing ? ' (or not: you can breathe underwater)' : ' or take 1 damage'}</div>` : '';
@@ -763,7 +1124,7 @@ function renderHud(moves, tele) {
   }
   if (isMyTurn() && !state.pending) {
     const exhausted = t.enteredCrystalCave && !t.flags.ignoreCrystalCaves;
-    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.passage ? '🌀 ' : ''}${m.cart ? '🛤 ' : ''}${m.swim ? '🌊 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.passage ? ' side passage' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}${m.swim ? ' swim' : ''}` : exhausted ? '' : `${m.reason}${m.swim ? ' (swim)' : ''}`}</span></div>`).join('');
+    const rows = [...moves.values()].map((m) => `<div class="r ${m.ok ? '' : 'dim'}"><b>${m.shortcut ? '⤴ ' : ''}${m.passage ? '🌀 ' : ''}${m.dig !== undefined ? '⛏ ' : ''}${m.cart ? '🛤 ' : ''}${m.swim ? '🌊 ' : ''}${state.dragonToken?.room === m.to ? '🐉 ' : ''}${room(m.to).name}</b><span>${m.ok ? `${m.cost}👢${m.damage ? ` ${m.damage}💔` : ''}${m.monsters && !m.damage ? ' ⚔' : ''}${m.shortcut ? ' shortcut' : ''}${m.passage ? ' side passage' : ''}${m.dig !== undefined ? ' dig' : ''}${m.cart ? ` cart · +${m.clank} Clank!` : ''}${m.swim ? ' swim' : ''}` : exhausted ? '' : `${m.reason}${m.swim ? ' (swim)' : ''}`}</span></div>`).join('');
     const tp = tele.size ? `<div class="m">✨ ${tele.size} room${tele.size > 1 ? 's' : ''} by teleport</div>` : '';
     h += `<div class="hud tunnels"><div class="k">${exhausted ? 'Exhausted — no more boots' : 'Tunnels from here'}</div>${rows}${tp}</div>`;
   } else if (state.pending && state.pending.pid !== me) {
@@ -940,7 +1301,11 @@ function renderMe() {
   const watching = spectator ? !!cur && state.phase === 'playing' : !mine && state.phase === 'playing' && cur && cur.id !== me && !viewOwn && !lingering;
   const v = watching ? cur : p || cur || state.players[0];
   let status;
+  const dragonMe = isDragonP(p);
   if (spectator) status = state.phase === 'ended' ? 'The heist is over.' : `Spectating · ${cur?.name ?? '…'}'s turn${state.pending ? ` — deciding: ${state.pending.title}` : ''}`;
+  else if (dragonMe && mine) status = state.pending ? 'Make your choice…' : state.legal?.canFury ? 'Nobody left in the Depths — breathe fire into the keep, or play a card' : !t.played && p.hand.length ? 'Your turn, dragon — play a card and hunt' : t.moves ? `Move through the Depths (${plural(t.moves, 'Move')} left)` : 'End your turn';
+  else if (dragonMe && state.phase === 'ended') status = 'The heist is over.';
+  else if (dragonMe && state.phase === 'playing' && !watching) status = `You are the dragon · ${cur?.name ?? '…'} is playing`;
   else if (watching) status = `Watching ${cur.name}${state.pending ? ` — deciding: ${state.pending.title}` : ''}`;
   else if (p.status === 'escaped' && mine) status = `You escaped${p.mastery ? ' with a Mastery token' : ''}! Spend what you have left, then end your turn.`;
   else if (p.status !== 'in') status = p.status === 'escaped' ? `You escaped${p.mastery ? ' with a Mastery token' : ''}! Waiting for the others…` : p.koRescued ? 'You were knocked out but rescued — your loot counts.' : 'You were knocked out in the dungeon. Better luck next heist.';
@@ -952,10 +1317,13 @@ function renderMe() {
   $('me').classList.toggle('spectating', !!watching);
   $('me').style.setProperty('--who', COLOR[v.color]);
   const res = (mine || watching) && t ? t : { skill: 0, swords: 0, boots: 0, teleports: 0 };
+  const dragonView = isDragonP(v);
   // what you have this turn (gone when it ends), then what you keep: a divider between the two
   const pill = (key, val, name, tip, extra = '') => `<div class="res res-${key} ${val === 0 ? 'zero' : ''} ${extra}" tabindex="0" aria-label="${name} ${val}. ${esc(tip.replace(/<[^>]+>/g, ''))}"><span class="res-ic">${RES_ICON[key]}</span><b>${val}</b><small>${name}</small><span class="res-tip" role="tooltip"><b>${name}</b>${tip}</span></div>`;
   const TURN = '<em>Resets to 0 when your turn ends.</em>';
-  $('resources').innerHTML = pill('skill', res.skill, 'Skill', `Buy cards from the Dungeon Row and the Reserve. ${TURN}`)
+  if (dragonView) $('resources').innerHTML = pill('boots', (mine || watching) && t?.dragon ? t.moves : 0, 'Moves', 'Each Move takes the dragon through one tunnel in the Depths. Finding a thief ends your movement. <em>Resets when your turn ends.</em>')
+    + pill('skill', (mine || watching) && t?.dragon ? (t.played ? 0 : 1) : 1, 'Card', 'You may play one card from your hand each turn. The rest are discarded at the end of your turn, and you draw 3.');
+  else $('resources').innerHTML = pill('skill', res.skill, 'Skill', `Buy cards from the Dungeon Row and the Reserve. ${TURN}`)
     + pill('swords', res.swords, 'Swords', `Fight monsters in the Dungeon Row, and get past monsters in tunnels unhurt (1 Sword each). ${TURN}`)
     + pill('boots', res.boots, 'Boots', `Move through tunnels: 1 Boot each, 1 more for footprints ${FOOT_ICON} or a swim 🌊. ${TURN}`)
     + ((res.teleports || 0) ? pill('teleport', res.teleports, 'Teleport', `Jump to a room next to yours, ignoring what is in the tunnel. ${TURN}`) : '')
@@ -965,13 +1333,17 @@ function renderMe() {
     + pill('gold', v.gold, 'Gold', '<em>Kept all game.</em> Spend 7 at a Market for a Master Key, Backpack or Crown. Each Gold you hold is 1 point at the end.')
     + pill('health', 10 - v.damage, 'Health', `<em>Kept all game.</em> Each damage takes 1 away. At 0 you are knocked out. Fountains, potions and some cards heal.`, v.damage >= 7 ? 'low' : '');
   let a = '';
-  if (mine && !state.pending) {
+  if (mine && !state.pending && dragonMe) {
+    for (const d of state.legal?.deferred || []) a += `<button class="resume" data-resume="${d.i}" title="Return to this postponed choice">↩ ${esc(d.title)}</button>`;
+    if (state.legal?.canFury) a += `<button id="furyBtn" class="primary" title="No thief is left in the Depths. Instead of playing a card, breathe fire up into a surface room you pick: each thief there takes 2 damage. You cannot see who is up there.">🔥 Fury: breathe fire</button>`;
+    a += `<button id="endTurn" class="${state.legal?.hasAction ? '' : 'primary'}">End turn</button>`;
+  } else if (mine && !state.pending) {
     const L = state.legal;
     if (p.hand.length) a += `<button id="playAll" class="primary">Play all cards</button>`;
     if (L?.canTakeArtifact) a += `<button id="takeArt" class="primary">Take Artifact (${state.rooms[p.room].artifact})</button>`;
     if (t.teleports > 0 && p.status === 'in') a += `<button id="tpMode" ${teleportMode ? 'class="primary"' : ''}>${teleportMode ? 'Cancel teleport' : `Teleport (${t.teleports})`}</button>`;
     for (const d of L?.deferred || []) a += `<button class="resume" data-resume="${d.i}" title="Return to this postponed choice">↩ ${esc(d.title)}</button>`;
-    a += `<button id="endTurn" class="${!p.hand.length && !L?.hasAction ? 'primary' : ''}" ${p.hand.length ? `disabled title="Play every card in your hand before ending your turn"` : ''}>End turn${p.hand.length ? ` (play ${p.hand.length} more)` : ''}</button>`;
+    a += `<button id="endTurn" class="${!p.hand.length && !L?.hasAction ? 'primary' : ''}" ${p.hand.length ? `disabled title="Play every card in your hand before ending your turn"` : `title="${esc(endTurnTip(endTurnLeft(p, t, L)))}"`}>End turn${p.hand.length ? ` (play ${p.hand.length} more)` : ''}</button>`;
   } else if (!mine && state.phase === 'playing' && cur && cur.id !== me) {
     a += `<button id="viewToggle">${watching ? '✋ Show my hand' : `👁 Watch ${esc(cur.name)}`}</button>`;
   }
@@ -982,6 +1354,7 @@ function renderMe() {
   $('actions').innerHTML = a;
   $('actions').querySelectorAll('[data-resume]').forEach((b) => { b.onclick = () => act({ type: 'resume', index: Number(b.dataset.resume) }); });
   if ($('playAll')) $('playAll').onclick = () => { [...$('hand').querySelectorAll('[data-play]')].forEach((d, i) => playOut(d, i * 70, false)); act({ type: 'playAll' }); };
+  if ($('furyBtn')) $('furyBtn').onclick = () => act({ type: 'fury' });
   if ($('takeArt')) $('takeArt').onclick = () => act({ type: 'takeArtifact' });
   if ($('tpMode')) $('tpMode').onclick = () => { teleportMode = !teleportMode; render(); };
   if ($('viewToggle')) $('viewToggle').onclick = () => { viewOwn = !viewOwn; render(); };
@@ -994,38 +1367,44 @@ function renderMe() {
     send({ type: 'endVote', vote: 'call' });
   };
   if ($('endTurn')) $('endTurn').onclick = async () => {
+    if (dragonMe) { if (state.legal?.hasAction && !await askConfirm(t?.played ? 'End your turn with Moves left?' : 'End your turn without playing a card?', { ok: 'End turn' })) return; return act({ type: 'endTurn' }); }
     if (p.hand.length) return;
-    const postponed = (state.legal?.deferred || []).length;
-    if (postponed && !await askConfirm('End your turn now? Postponed choices will lapse.', { ok: 'End turn' })) return;
+    const warn = endTurnLeft(p, state.turn, state.legal).filter((x) => x.warn);
+    if (warn.length && !await askConfirm('End your turn now? You can still:\n• ' + warn.map((x) => x.text).join('\n• '), { ok: 'End turn', cancel: 'Keep playing' })) return;
     act({ type: 'endTurn' });
   };
   const who = watching ? `${esc(cur.name)}'s` : 'Your';
   document.querySelector('.hand-zone h4').innerHTML = `${who} hand`;
-  document.querySelector('.loot-zone h4').innerHTML = `${who} loot`;
+  document.querySelector('.loot-zone h4').innerHTML = dragonView ? 'The hunt' : `${who} loot`;
   document.querySelector('.pile-zone h4').innerHTML = `${who} cards`;
   // switching between your hand and someone else's should deal the new hand in
   if ($('hand').dataset.viewing !== v.id) { seenUids.hand = new Set(); seenUids.playArea = new Set(); $('hand').dataset.viewing = v.id; }
   const now = Date.now();
   for (const [uid, t] of leaving) if (now - t > 3000 || !(v.hand || []).some((c) => c.uid === uid)) leaving.delete(uid);
   const hand = (v.hand || []).filter((c) => !(mine && leaving.has(c.uid)));
-  $('hand').innerHTML = hand.map((c) => `<div data-play="${c.uid}" data-uid="${c.uid}">${cardHTML(cdef(c), { playable: mine && !state.pending })}</div>`).join('')
-    || `<span class="muted">${mine ? 'All cards played — spend your resources, then end your turn.' : watching ? `${esc(cur.name)} has played every card.` : 'Waiting for your next hand.'}</span>`;
-  if (mine) $('hand').querySelectorAll('[data-play]').forEach((d) => { d.onclick = () => { if (state.pending || leaving.has(d.dataset.uid)) return; playOut(d); act({ type: 'play', uid: d.dataset.play }); }; });
+  const canPlay = mine && !state.pending && !(dragonMe && t?.played);
+  $('hand').innerHTML = hand.map((c) => `<div data-play="${c.uid}" data-uid="${c.uid}">${cardHTML(cdef(c), { playable: canPlay })}</div>`).join('')
+    || `<span class="muted">${watching && isDragonP(cur) ? 'The dragon keeps its cards hidden.' : mine ? 'All cards played — spend your resources, then end your turn.' : watching ? `${esc(cur.name)} has played every card.` : 'Waiting for your next hand.'}</span>`;
+  if (canPlay) $('hand').querySelectorAll('[data-play]').forEach((d) => { d.onclick = () => { if (state.pending || leaving.has(d.dataset.uid)) return; playOut(d); act({ type: 'play', uid: d.dataset.play }); }; });
   animateNew($('hand'), 'hand');
   // loot: one row per thing held, with its points, then gold, card points and the total
   const rows = [];
   const row = (name, pts, extra = '', title = '') => rows.push(`<tr${title ? ` title="${esc(title)}"` : ''}><td>${name}${extra}</td><td>${pts}</td></tr>`);
-  for (const x of v.artifacts) row('Artifact', x);
-  for (const s of v.secrets) { const d = sdef(s.id); row(esc(d.name), d.points || (d.gold ? `${d.gold}<small>g</small>` : '—'), d.use === 'held' && mine && !state.pending ? ` <button data-use="${s.uid}">Use</button>` : '', d.text); }
-  if (v.monkeyIdols) row(`Monkey Idol <small>×${v.monkeyIdols}</small>`, v.monkeyIdols * 5);
-  if (v.items.masterKey) row(`Master Key${v.items.masterKey > 1 ? ` <small>×${v.items.masterKey}</small>` : ''}`, v.items.masterKey * 5);
-  if (v.items.backpack) row(`Backpack${v.items.backpack > 1 ? ` <small>×${v.items.backpack}</small>` : ''}`, v.items.backpack * 5);
-  for (const c of v.items.crowns) row('Crown', c);
-  if (v.mastery) row('Mastery', 20);
+  for (const x of v.artifacts) row('🏺 Artifact', x);
+  for (const s of v.secrets) { const d = sdef(s.id); row(`${secretIcon(s.id)} ${esc(d.name)}`, d.points || (d.gold ? `${d.gold}<small>g</small>` : '—'), d.use === 'held' && mine && !state.pending ? ` <button data-use="${s.uid}">Use</button>` : '', d.text); }
+  if (v.monkeyIdols) row(`🐒 Monkey Idol <small>×${v.monkeyIdols}</small>`, v.monkeyIdols * 5);
+  if (v.items.masterKey) row(`🔑 Master Key${v.items.masterKey > 1 ? ` <small>×${v.items.masterKey}</small>` : ''}`, v.items.masterKey * 5);
+  if (v.items.backpack) row(`🎒 Backpack${v.items.backpack > 1 ? ` <small>×${v.items.backpack}</small>` : ''}`, v.items.backpack * 5);
+  for (const c of v.items.crowns) row('👑 Crown', c);
+  if (v.mastery) row('🏅 Mastery', 20);
   const b = v.scoreBreakdown;
   const extras = b ? `<tr class="ls"><td>Gold</td><td>${v.gold}</td></tr><tr class="ls"><td>Card points</td><td>${b.cards + b.bonus}</td></tr>` : '';
   const total = v.score != null ? `<tfoot><tr><td>Total <small>if out now</small></td><td>${v.score}</td></tr></tfoot>` : '';
-  $('tokens').innerHTML = `<table class="lootsheet"><tbody>${rows.join('') || '<tr class="none"><td colspan="2">No loot yet</td></tr>'}${extras}</tbody>${total}</table>`;
+  if (dragonView) { // the dragon carries no loot: what it is up to instead
+    const thieves = state.players.filter((x) => !isDragonP(x));
+    const lost = thieves.filter((x) => x.status === 'ko' && !x.koRescued).length, out = thieves.filter((x) => x.status === 'escaped' || x.koRescued).length;
+    $('tokens').innerHTML = `<table class="lootsheet"><tbody><tr><td>🐉 Thieves lost</td><td>${lost}</td></tr><tr><td>🏃 Thieves out</td><td>${out}</td></tr><tr><td>Still inside</td><td>${thieves.length - lost - out}</td></tr></tbody><tfoot><tr><td>To win: lose</td><td>${Math.ceil(thieves.length / 2)}</td></tr></tfoot></table>`;
+  } else $('tokens').innerHTML = `<table class="lootsheet"><tbody>${rows.join('') || '<tr class="none"><td colspan="2">No loot yet</td></tr>'}${extras}</tbody>${total}</table>`;
   const top = v.discard.length ? cdef(v.discard[v.discard.length - 1]) : null;
   const lastPlayed = v.playArea.length ? cdef(v.playArea[v.playArea.length - 1]) : null;
   const faceCls = (d) => `face ${d.reserve ? 'reserve' : d.kind}${d.tags.includes('gem') ? ' gem' : ''}`;
@@ -1051,7 +1430,10 @@ function renderMe() {
 // how each kind of room pick looks on the map: a badge icon (drawn centred on x, y) and what a click does
 const PICK_LOOK = {
   light: { verb: 'shine your light here', icon: (x, y) => `<path d="M${x},${y - 9} C${x + 6},${y - 2} ${x + 6},${y + 3} ${x + 3},${y + 7} C${x + 1},${y + 9} ${x - 1},${y + 9} ${x - 3},${y + 7} C${x - 6},${y + 3} ${x - 5},${y - 2} ${x},${y - 9} Z" fill="#ffcf5a"/><path d="M${x},${y - 1} C${x + 3},${y + 2} ${x + 2},${y + 6} ${x},${y + 7} C${x - 2},${y + 6} ${x - 3},${y + 2} ${x},${y - 1} Z" fill="#fff6d2"/>` },
+  blastFrom: { verb: 'pick this room: then a room next to it, and the tunnel between them caves in', icon: (x, y) => PICK_LOOK.blast.icon(x, y) },
   blast: { verb: 'bring down the tunnel to here', icon: (x, y) => `<polygon points="${Array.from({ length: 16 }, (_, i) => { const a = (i * Math.PI) / 8, d = i % 2 ? 4.5 : 10; return `${(x + d * Math.sin(a)).toFixed(1)},${(y - d * Math.cos(a)).toFixed(1)}`; }).join(' ')}" fill="#ff8a3c" stroke="#ffe08a" stroke-width="1"/>` },
+  fire: { verb: 'breathe fire here', icon: (x, y) => `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="16">🔥</text>` },
+  fly: { verb: 'fly here', icon: (x, y) => `<text x="${x}" y="${y + 6}" text-anchor="middle" font-size="16">🪽</text>` },
   room: { verb: 'take a secret from here', icon: (x, y) => `<polygon points="${Array.from({ length: 10 }, (_, i) => { const a = (i * Math.PI) / 5, d = i % 2 ? 4 : 9.5; return `${(x + d * Math.sin(a)).toFixed(1)},${(y - d * Math.cos(a)).toFixed(1)}`; }).join(' ')}" fill="#d6b4ff"/>` },
 };
 function pickKind() { return PICK_LOOK[state?.pending?.kind] ? state.pending.kind : 'room'; }
@@ -1102,6 +1484,7 @@ function renderResults() {
   if (state.phase !== 'ended' || !state.results || resultsDismissed) { $('results').classList.add('hidden'); return; }
   $('results').classList.remove('hidden');
   const rows = state.results.map((r, i) => {
+    if (r.dragon) return `<tr class="dragon-row"><td style="color:${COLOR[r.color]}">${r.won ? '🏆 ' : ''}🐉 ${esc(r.name)}</td><td colspan="7">${r.won ? 'The dragon wins' : 'The dragon loses'}: the thieves averaged ${r.avg} points (it needed under ${r.need}); ${r.lost} of ${r.of} lost</td><th>${r.won ? 'Won' : '—'}</th></tr>`;
     const b = r.breakdown;
     return `<tr><td style="color:${COLOR[r.color]}">${i === 0 && r.total != null ? '🏆 ' : ''}${esc(r.name)}</td><td>${r.survived ? '' : 'lost'}</td><td>${b.artifacts}</td><td>${b.secrets + b.monkeyIdols}</td><td>${b.items}</td><td>${b.gold}</td><td>${b.cards + b.bonus}</td><td>${b.mastery}</td><th>${r.total ?? '—'}</th></tr>`;
   }).join('');

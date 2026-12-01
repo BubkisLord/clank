@@ -25,5 +25,5 @@ export default [
   { id: 'wandering_cleric', name: 'Wandering Cleric', kind: 'companion', tags: ['companion'], set, qty: 1, cost: 3, points: 1,
     text: '+2 Skill. Reveal a Healing Fountain.', play: [{ skill: 2 }, { reveal: 'fountain' }] },
   { id: 'pedlar', name: 'Pedlar', kind: 'companion', tags: ['companion'], set, qty: 1, cost: 2, points: 1,
-    text: '+1 Skill. +1 Gold. Reveal a Market.', play: [{ skill: 1, gold: 1 }, { reveal: 'market' }] },
+    text: '+1 Skill. +1 Gold. Reveal a Market, or +2 Gold if you know them all.', play: [{ skill: 1, gold: 1 }, { reveal: 'market', orGold: 2 }] },
 ];

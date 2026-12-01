@@ -11,7 +11,7 @@ import { shuffle } from './util.js';
 // rubble: tunnels already collapsed when the game starts, so there is something to dig out.
 export const LESSONS = {
   basics: {},
-  dragonPresence: { presence: true, addon: 'dragon-presence', row: ['smoke_bomb', 'dragon_spotter', 'dragon_bell', 'scale_cloak', 'smoke_bomb', 'wyrm_cultist'] },
+  dragonPresence: { presence: true, addon: 'dragon-presence', row: ['hush_powder', 'dragon_spotter', 'dragon_bell', 'scale_cloak', 'hush_powder', 'wyrm_cultist'] },
   caveIns: { mod: 'caveIns', addon: 'cave-ins', rubble: 2, row: ['rubble_pick', 'explosives', 'shoring_crew', 'enrage', 'support_beams', 'rubble_pick'] },
   flooding: { mod: 'flooding', addon: 'sunken-treasures', row: ['mermaid', 'merling', 'shrine_of_the_mermaid', 'short_cut', 'climbing_gear', 'mermaid'] },
   mineCarts: { mod: 'mineCarts', addon: 'mine-carts', row: ['axle_grease', 'brakeman', 'mine_lift', 'axle_grease', 'brakeman'] },

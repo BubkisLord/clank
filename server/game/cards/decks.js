@@ -14,28 +14,35 @@ import monsters from './monsters.js';
 import devices from './devices.js';
 import gems from './gems.js';
 import companions from './companions.js';
-import { CARD_DEFS, EXPANSIONS } from './index.js';
+import promos from './promos.js';
+import { CARD_DEFS, EXPANSIONS, FORGED } from './index.js';
 
 export class DeckError extends Error {}
 const bad = (m) => { throw new DeckError(m); };
 
-export const BASE_CARDS = [...monsters, ...devices, ...gems, ...companions];
+export const BASE_CARDS = [...monsters, ...devices, ...gems, ...companions, ...promos];
 // every card that ships with the game (base and expansions); a deck card naming one of these as baseId keeps its id
-const BASE_BY_ID = Object.fromEntries([...BASE_CARDS, ...Object.values(EXPANSIONS).flat()].map((d) => [d.id, d]));
+const BASE_BY_ID = Object.fromEntries([...BASE_CARDS, ...Object.values(EXPANSIONS).flat(), ...FORGED].map((d) => [d.id, d]));
+// cards a reforge effect may turn a card into: any card that ships with the game
+export const isKnownCard = (id) => !!(BASE_BY_ID[id] || (CARD_DEFS[id] && !CARD_DEFS[id].custom && CARD_DEFS[id].kind !== 'dragon')); // the dragon deck never goes in the dungeon // starting and Reserve cards too
 
 export const TYPES = ['deck', 'addon'];
 export const LIMITS = { cards: 120, copies: 10, minTotal: 20, addonMinTotal: 1, maxTotal: 200, name: 32, deckName: 40, text: 240, label: 40, depth: 4 };
 export const KINDS = ['companion', 'device', 'monster'];
-export const TAGS = ['companion', 'equipment', 'action', 'gem'];
+export const SUBTYPES = ['companion', 'equipment', 'action', 'gem'];
+// traits: extra tags a card may carry besides its subtype, for perTag effects and free acquires (Middle-earth)
+export const TRAITS = ['hobbit', 'dwarf', 'elf', 'ring'];
+export const TAGS = [...SUBTYPES, ...TRAITS];
 export const ZONES = ['hand', 'playArea', 'discard'];
-export const FLAGS = ['ignoreMonsterTunnels', 'ignoreCrystalCaves', 'waterBreathing', 'foreseeDragon', 'quietCarts'];
+export const FLAGS = ['ignoreMonsterTunnels', 'ignoreCrystalCaves', 'waterBreathing', 'foreseeDragon', 'quietCarts', 'digThrough', 'slayUndying'];
 export const HAS = ['crown', 'artifact', 'monkeyIdol', 'chalice'];
 export const WHERE = ['depths', 'crystal'];
 
-// End-game bonus: { perCard: id, points } | { perGold: n, points } | { mastery: true, points } | { treasures: n, points } | { marketItems: n, points }
+// End-game bonus: { withCard: id, points } | { perCard: id, points } | { perGold: n, points } | { mastery: true, points } | { treasures: n, points } | { marketItems: n, points }
 function cleanEndScore(v, where) {
   if (!v) return null;
   const points = int(v.points, 1, 20, `${where}: end-game points`);
+  if (v.withCard) { if (!/^[a-z0-9_]{1,40}$/.test(v.withCard)) bad(`${where}: bad card id for end-game points`); return { withCard: v.withCard, points }; }
   if (v.perCard) { if (!/^[a-z0-9_]{1,40}$/.test(v.perCard)) bad(`${where}: bad card id for end-game points`); return { perCard: v.perCard, points }; }
   if (v.perGold) return { perGold: int(v.perGold, 1, 20, `${where}: gold per point`), points };
   if (v.mastery) return { mastery: true, points };
@@ -44,12 +51,12 @@ function cleanEndScore(v, where) {
   bad(`${where}: unknown end-game bonus`);
 }
 // numeric effect keys and their allowed range
-const NUM = { skill: [0, 10], swords: [0, 10], boots: [0, 10], gold: [0, 10], heal: [0, 10], clank: [-10, 10], draw: [0, 5], teleport: [0, 3], othersClank: [0, 5], allClank: [0, 5], gemDiscount: [0, 5], goldBonus: [0, 5], returnDragonCubes: [0, 10], rage: [-3, 3] };
-const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'blastTunnel', 'light'];
+const NUM = { skill: [0, 10], swords: [0, 10], boots: [-10, 10], gold: [0, 10], heal: [0, 10], clank: [-10, 10], draw: [0, 5], teleport: [0, 3], othersClank: [0, 5], allClank: [0, 5], gemDiscount: [0, 5], goldBonus: [0, 5], returnDragonCubes: [0, 10], rage: [-3, 3], scryDungeon: [0, 5], score: [0, 30] };
+const BOOL = ['dragonAttack', 'replaceRow', 'takeAdjacentSecret', 'skillPerClank', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'blastTunnel', 'collapseAnywhere', 'light', 'reopenRubble', 'goldPerRubble', 'topOfDeck', 'undying'];
 // Darkness: which kind of unexplored Depths room a reveal effect shows
 export const REVEAL = ['artifact', 'fountain', 'monkeyShrine', 'market', 'crystal', 'secret'];
 // the order applyEffect handles keys in; one effect object is split into single-key "atoms" in this order
-const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'caveIn', 'blastTunnel', 'light', 'reveal'];
+const ORDER = ['skill', 'swords', 'boots', 'gold', 'heal', 'score', 'clank', 'draw', 'teleport', 'dragonAttack', 'othersClank', 'allClank', 'flag', 'gemDiscount', 'goldBonus', 'returnDragonCubes', 'rage', 'skillPerClank', 'buyTomes', 'freeAcquire', 'when', 'if', 'choose', 'discardThen', 'trash', 'replaceRow', 'takeAdjacentSecret', 'returnToHand', 'clearScent', 'clearRubble', 'reopenRubble', 'goldPerRubble', 'caveIn', 'blastTunnel', 'collapseAnywhere', 'light', 'reveal', 'transform', 'gainCard', 'perTag', 'topOfDeck', 'scryDungeon', 'undying', 'replaceWith', 'transformDungeon', 'stealCard'];
 // which effect lists each kind of card may have
 const SLOTS = { companion: ['play', 'acquire', 'arrive', 'discard'], device: ['use', 'acquire', 'arrive'], monster: ['defeat', 'arrive'] };
 
@@ -67,6 +74,17 @@ const str = (v, max, what, { required = false } = {}) => {
   return s;
 };
 
+const cardId = (v, where) => { if (!/^[a-z0-9_]{1,40}$/.test(v)) bad(`${where}: bad card id in condition`); return v; };
+function cleanCond(v, where) {
+  if (v?.otherCompanion) return { otherCompanion: true };
+  if (v?.inFlooded) return { inFlooded: true };
+  if (v?.inDepths) return { inDepths: true };
+  if (v?.inPlay) return { inPlay: cardId(v.inPlay, where) };
+  if (v?.inPlayOrDiscard) return { inPlayOrDiscard: cardId(v.inPlayOrDiscard, where) };
+  if (HAS.includes(v?.has)) return { has: v.has };
+  bad(`${where}: unknown condition`);
+}
+
 // Validate an effect list and return it in canonical form (one key per effect object).
 export function cleanEffects(list, where, depth = 0) {
   if (list == null) return [];
@@ -76,27 +94,31 @@ export function cleanEffects(list, where, depth = 0) {
   const out = [];
   for (const e of list) {
     if (!e || typeof e !== 'object' || Array.isArray(e)) bad(`${where}: every effect must be an object`);
-    for (const k of Object.keys(e)) if (!ORDER.includes(k) && !(k === 'effects' && 'when' in e) && !(k === 'pick' && 'choose' in e)) bad(`${where}: unknown effect "${k}"`);
+    for (const k of Object.keys(e)) if (!ORDER.includes(k) && !(k === 'effects' && 'when' in e) && !((k === 'then' || k === 'else') && 'if' in e) && !(k === 'pick' && 'choose' in e) && !(k === 'orGold' && 'reveal' in e)) bad(`${where}: unknown effect "${k}"`);
     for (const k of ORDER) {
       if (!(k in e)) continue;
       const v = e[k];
       if (k in NUM) { const n = int(k === 'returnDragonCubes' && v === true ? 3 : v, NUM[k][0], NUM[k][1], `${where}: ${k}`); if (n) out.push({ [k]: n }); }
       else if (BOOL.includes(k)) { if (v) out.push({ [k]: true }); }
-      else if (k === 'reveal') { if (!REVEAL.includes(v)) bad(`${where}: unknown room to reveal "${v}"`); out.push({ reveal: v }); }
+      else if (k === 'reveal') { // orGold: gold instead, when there is no such room left to find
+        if (!REVEAL.includes(v)) bad(`${where}: unknown room to reveal "${v}"`);
+        const orGold = e.orGold === undefined ? 0 : int(e.orGold, 0, 10, `${where}: gold when nothing is left to reveal`);
+        out.push(orGold ? { reveal: v, orGold } : { reveal: v });
+      }
       else if (k === 'flag') { if (!FLAGS.includes(v)) bad(`${where}: unknown flag "${v}"`); out.push({ flag: v }); }
       else if (k === 'buyTomes') out.push({ buyTomes: { gold: int(v?.gold, 0, 20, `${where}: tome price`), count: int(v?.count, 1, 3, `${where}: tome count`) } });
       else if (k === 'freeAcquire') {
         const f = { max: int(v?.max, 0, 20, `${where}: free card's highest cost`) };
         if (v?.tag) { if (!TAGS.includes(v.tag)) bad(`${where}: unknown card type "${v.tag}"`); f.tag = v.tag; }
+        if (v?.match) { if (!/^[a-z0-9_]{1,40}$/.test(v.match)) bad(`${where}: bad card id to acquire`); f.match = v.match; } // only that card
         out.push({ freeAcquire: f });
-      } else if (k === 'when') {
-        let cond;
-        if (v?.otherCompanion) cond = { otherCompanion: true };
-        else if (v?.inFlooded) cond = { inFlooded: true };
-        else if (v?.inPlayOrDiscard) { if (!/^[a-z0-9_]{1,40}$/.test(v.inPlayOrDiscard)) bad(`${where}: bad card id in condition`); cond = { inPlayOrDiscard: v.inPlayOrDiscard }; }
-        else if (HAS.includes(v?.has)) cond = { has: v.has };
-        else bad(`${where}: unknown condition`);
-        out.push({ when: cond, effects: cleanEffects(e.effects, `${where} (if)`, depth + 1) });
+      } else if (k === 'when') { // fires as soon as the condition holds this turn, even later
+        out.push({ when: cleanCond(v, where), effects: cleanEffects(e.effects, `${where} (if)`, depth + 1) });
+      } else if (k === 'if') { // decided once, right now: then, or else
+        const x = { if: cleanCond(v, where), then: cleanEffects(e.then, `${where} (then)`, depth + 1) };
+        const els = cleanEffects(e.else, `${where} (otherwise)`, depth + 1);
+        if (els.length) x.else = els;
+        out.push(x);
       } else if (k === 'choose') {
         if (!Array.isArray(v) || v.length < 2 || v.length > 4) bad(`${where}: "choose one" needs 2 to 4 options`);
         out.push({ choose: v.map((o, i) => {
@@ -113,6 +135,36 @@ export function cleanEffects(list, where, depth = 0) {
         if (v.match) { if (!/^[a-z0-9_]{1,40}$/.test(v.match)) bad(`${where}: bad card id to trash`); t.match = v.match; }
         if (v.optional) t.optional = true;
         out.push({ trash: t });
+      } else if (k === 'transform') { // one of your cards (hand, play area or discard pile by default) becomes another card
+        const from = String(v?.from || ''), to = String(v?.to || '');
+        if (!/^[a-z0-9_]{1,40}$/.test(from)) bad(`${where}: bad card id to transform`);
+        if (!isKnownCard(to)) bad(`${where}: a card can only become a card that ships with the game`);
+        if (from === to) bad(`${where}: a card cannot become itself`);
+        const t = { from, to };
+        if (v.zones != null) {
+          const zones = ZONES.filter((z) => Array.isArray(v.zones) && v.zones.includes(z));
+          if (!zones.length) bad(`${where}: transform needs at least one place to look`);
+          if (zones.length < ZONES.length) t.zones = zones;
+        }
+        out.push({ transform: t });
+      } else if (k === 'transformDungeon') { // every other copy of a card in the dungeon (deck, row, discard) becomes another card
+        const from = String(v?.from || ''), to = String(v?.to || '');
+        if (!/^[a-z0-9_]{1,40}$/.test(from)) bad(`${where}: bad card id to transform`);
+        if (!isKnownCard(to)) bad(`${where}: a card can only become a card that ships with the game`);
+        if (from === to) bad(`${where}: a card cannot become itself`);
+        out.push({ transformDungeon: { from, to } });
+      } else if (k === 'stealCard') { // take a copy of a card from a thief in your room or a room next to it
+        if (!/^[a-z0-9_]{1,40}$/.test(v)) bad(`${where}: bad card id to steal`);
+        out.push({ stealCard: v });
+      } else if (k === 'replaceWith') { // pick one of your other non-starting cards: it becomes this card (the One Ring's Burgle)
+        if (!isKnownCard(v)) bad(`${where}: a card can only be replaced with a card that ships with the game`);
+        out.push({ replaceWith: v });
+      } else if (k === 'gainCard') { // a card that ships with the game goes into your discard pile
+        if (!isKnownCard(v)) bad(`${where}: you can only gain a card that ships with the game`);
+        out.push({ gainCard: v });
+      } else if (k === 'perTag') { // the effects happen once for each other card with that tag in your play area
+        if (!TAGS.includes(v?.tag)) bad(`${where}: unknown card type "${v?.tag}"`);
+        out.push({ perTag: { tag: v.tag, effects: cleanEffects(v.effects, `${where} (for each)`, depth + 1) } });
       }
     }
   }
@@ -156,9 +208,17 @@ export function cleanCard(raw, i = 0) {
 export const MODIFIERS = ['caveIns', 'flooding', 'mineCarts', 'darkness'];
 export const DECK_SETTINGS = Object.freeze({ caveIns: false, flooding: false, mineCarts: false, darkness: false, dragonPresence: false });
 // Decks saved before settings existed flooded the Depths whenever a card mentioned water: keep that.
+// Map backgrounds a deck may choose (a fixed list: a saved deck never names a file or URL). Only a deck's choice
+// counts; add-ons keep whatever the deck chose.
+export const BACKGROUNDS = Object.freeze({
+  map: { name: 'Dungeon map', url: 'assets/panels/map.webp' },
+  valley: { name: 'Mountain valley', url: 'assets/backgrounds/hollyford.jpg', credit: 'Hollyford Valley from Key Summit, New Zealand (public domain, Pseudopanax via Wikimedia Commons)' },
+});
 export function cleanSettings(raw, cards) {
   if (!raw || typeof raw !== 'object') return { ...DECK_SETTINGS, flooding: usesWater(cards) };
-  return Object.fromEntries(Object.keys(DECK_SETTINGS).map((k) => [k, !!raw[k]]));
+  const s = Object.fromEntries(Object.keys(DECK_SETTINGS).map((k) => [k, !!raw[k]]));
+  if (raw.background && raw.background !== 'map' && BACKGROUNDS[raw.background]) s.background = raw.background;
+  return s;
 }
 
 export function cleanDeck(raw) {
@@ -187,10 +247,11 @@ export function baseCardData(d) {
 export const BASE_DECK = Object.freeze({ id: 'base', name: 'Base game', type: 'deck', builtin: true, settings: { ...DECK_SETTINGS }, cards: BASE_CARDS.map(baseCardData) });
 // Read-only packs that ship with the game: the base deck, and an add-on per expansion or modifier set.
 const addon = (id, name, cards, settings = {}) => Object.freeze({ id, name, type: 'addon', builtin: true, settings: { ...DECK_SETTINGS, ...settings }, cards: cards.map(baseCardData) });
+const deck = (id, name, cards, settings = {}) => Object.freeze({ id, name, type: 'deck', builtin: true, settings: { ...DECK_SETTINGS, ...settings }, cards: cards.map(baseCardData) });
 export const BUILTIN_DECKS = [
   BASE_DECK,
+  deck('middle-earth', 'Middle-earth', EXPANSIONS.middleEarth, { background: 'valley' }),
   addon('sunken-treasures', 'Sunken Treasures', EXPANSIONS.sunken, { flooding: true }),
-  addon('promos', 'Promos', EXPANSIONS.promos),
   addon('dragon-presence', 'Dragon Presence', EXPANSIONS.dragonPresence, { dragonPresence: true }),
   addon('mine-carts', 'Mine Carts', EXPANSIONS.mineCarts, { mineCarts: true }),
   addon('cave-ins', 'Cave-ins', EXPANSIONS.caveIns, { caveIns: true }),

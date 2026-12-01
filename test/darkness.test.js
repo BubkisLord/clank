@@ -227,3 +227,22 @@ test('a spectator sees the whole dark map, every log line and where the dragon g
   // a thief in the dungeon still does not see the dragon's next move
   assert.equal(g.stateFor(p.id).dragonToken.next, undefined);
 });
+
+test('the Pedlar reveals a Market, or gives 2 Gold once you know them all', () => {
+  const g = new Game('PED');
+  g.addPlayer('A'); g.addPlayer('B');
+  g.setOption('darkness', true);
+  g.start();
+  const p = g.currentPlayer();
+  const markets = g.board.rooms.filter((r) => r.depths && r.market);
+  const play = () => { g.queueFront(p, [{ reveal: 'market', orGold: 2 }], null); g.process(); };
+  const before = p.gold;
+  if (markets.some((r) => !g.explored(p, r.id))) {
+    play();
+    assert.equal(p.gold, before, 'a Market to find: no gold');
+    assert.ok(g.logs.at(-1).t.includes('learns where a Market lies'));
+  }
+  g.remember(p, markets.map((r) => r.id)); // now every Market is known
+  play();
+  assert.equal(p.gold, before + 2, 'nothing left to find: +2 Gold');
+});

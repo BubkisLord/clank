@@ -16,20 +16,21 @@ process.env.CLANK_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'clank-addons-'))
 const store = await import('../server/decks-store.js');
 
 const copy = (x) => JSON.parse(JSON.stringify(x));
-const ST = BUILTIN_BY_ID['sunken-treasures'], PROMOS = BUILTIN_BY_ID.promos, DP = BUILTIN_BY_ID['dragon-presence'];
+const ST = BUILTIN_BY_ID['sunken-treasures'], DP = BUILTIN_BY_ID['dragon-presence'];
 const MC = BUILTIN_BY_ID['mine-carts'], CI = BUILTIN_BY_ID['cave-ins'];
 const lobby = () => { const g = new Game('ADD'); g.addPlayer('A'); g.addPlayer('B'); return g; };
 const total = (counts) => Object.values(counts).reduce((s, n) => s + n, 0);
 
 test('add-ons shuffle their cards into the deck', () => {
   const g = lobby();
-  g.chooseAddons([ST, PROMOS]);
-  assert.deepEqual(g.options.addons, ['sunken-treasures', 'promos']);
-  assert.deepEqual(g.options.addonNames, ['Sunken Treasures', 'Promos']);
+  g.chooseAddons([ST]);
+  assert.deepEqual(g.options.addons, ['sunken-treasures']);
+  assert.deepEqual(g.options.addonNames, ['Sunken Treasures']);
   g.start();
   assert.equal(total(g.deckCounts), 141);
-  for (const c of [...EXPANSIONS.sunken, ...EXPANSIONS.promos]) assert.equal(g.deckCounts[c.id], c.qty, c.id);
-  assert.ok(g.logs.some((l) => /with Sunken Treasures, Promos shuffled in/.test(l.t)));
+  for (const c of EXPANSIONS.sunken) assert.equal(g.deckCounts[c.id], c.qty, c.id);
+  for (const id of ['siren', 'wishing_well']) assert.equal(g.deckCounts[id], 1, `${id} (promo) is in the base deck`);
+  assert.ok(g.logs.some((l) => /with Sunken Treasures shuffled in/.test(l.t)));
 });
 
 test('a card in both the deck and an add-on adds up its copies', () => {
@@ -38,7 +39,7 @@ test('a card in both the deck and an add-on adds up its copies', () => {
   g.chooseAddons([extra]);
   g.start();
   assert.equal(g.deckCounts.ladder, 4);
-  assert.equal(total(g.deckCounts), 102);
+  assert.equal(total(g.deckCounts), 108);
 });
 
 test('ticking an add-on switches on its settings; unticking switches off only what only it asked for', () => {
@@ -69,7 +70,9 @@ test('ticking an add-on switches on its settings; unticking switches off only wh
 test('only add-ons can be added, and the whole dungeon deck stays under the cap', () => {
   const g = lobby();
   assert.throws(() => g.chooseAddons([BASE_DECK]), /deck, not an add-on/);
-  const big = { ...cleanDeck({ name: 'Big', type: 'addon', cards: copy(BASE_DECK.cards) }), id: 'big' };
+  let room = 90; // 106 base cards + 90 fits under 200; adding Sunken Treasures does not
+  const bigCards = copy(BASE_DECK.cards).filter((c) => (room -= c.qty) >= 0);
+  const big = { ...cleanDeck({ name: 'Big', type: 'addon', cards: bigCards }), id: 'big' };
   g.chooseAddons([big]);
   assert.throws(() => g.chooseAddons([big, ST]), /at most 200/);
   assert.deepEqual(g.options.addons, ['big'], 'a refused choice changes nothing');

@@ -10,13 +10,19 @@ import { nextAction, BOT_NAMES } from './game/ai.js';
 import { listDecks, getDeck, saveDeck, deleteDeck } from './decks-store.js';
 import { DeckError } from './game/cards/decks.js';
 import { startTutorial } from './game/tutorial.js';
+import { profileIdFor, publicProfile, recordGame } from './profiles-store.js';
 
 const BOT_DELAY = Number(process.env.BOT_DELAY || 850); // ms between bot actions, so people can follow along
+// once no person is connected the game closes (spectators are sent away); this short wait only lets a page reload rejoin
+const CLOSE_GRACE = Number(process.env.CLOSE_GRACE ?? 3000);
 
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || '0.0.0.0';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, '..', 'public');
+// Changes every time the server starts: a page loaded from an older server reloads itself on reconnecting,
+// so nobody plays with an out-of-date client (e.g. one that does not know a new rule).
+const BUILD = Date.now().toString(36);
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.ico': 'image/x-icon' };
 
 const STATIC_DATA = JSON.stringify(Game.staticData());
@@ -52,13 +58,25 @@ async function decksApi(req, res, url) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (url.pathname === '/api/decks' || url.pathname.startsWith('/api/decks/')) return decksApi(req, res, url);
+  if (url.pathname.startsWith('/api/profile/')) { // career stats for the player sheet
+    const prof = req.method === 'GET' ? publicProfile(decodeURIComponent(url.pathname.slice('/api/profile/'.length))) : null;
+    return prof ? json(res, 200, prof) : json(res, 404, { error: 'No such profile' });
+  }
+  if (url.pathname === '/api/profile' && req.method === 'POST') { // your own record, by your secret key (sent in the body, not the URL)
+    readBody(req, 1024).then((body) => {
+      const id = profileIdFor(body?.key);
+      if (!id) return json(res, 400, { error: 'Bad profile key' });
+      json(res, 200, publicProfile(id) || { id, games: 0 });
+    }, () => json(res, 400, { error: 'Bad request' }));
+    return;
+  }
   if (url.pathname === '/api/static') {
-    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=300' });
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
     return res.end(STATIC_DATA);
   }
   if (url.pathname === '/api/games') {
     // open lobbies to join, and games under way to watch
-    const list = [...games.values()].filter((g) => g.game.phase !== 'ended' && !g.tutorial).map((g) => ({ code: g.game.code, phase: g.game.phase, players: g.game.players.map((p) => p.name) }));
+    const list = [...games.values()].filter((g) => g.game.phase !== 'ended' && !g.tutorial && anyoneHere(g)).map((g) => ({ code: g.game.code, phase: g.game.phase, players: g.game.players.map((p) => p.name) }));
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(list));
   }
@@ -68,7 +86,8 @@ const server = http.createServer((req, res) => {
   if (!full.startsWith(PUBLIC)) { res.writeHead(403); return res.end(); }
   fs.readFile(full, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
-    res.writeHead(200, { 'content-type': MIME[path.extname(full)] || 'application/octet-stream' });
+    // no-cache: the browser checks for a newer copy instead of reusing an old script after an update
+    res.writeHead(200, { 'content-type': MIME[path.extname(full)] || 'application/octet-stream', 'cache-control': 'no-cache' });
     res.end(data);
   });
 });
@@ -80,6 +99,7 @@ function send(ws, msg) { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m
 const isSpectator = (id) => String(id).startsWith('spec_');
 function broadcast(entry) {
   const { game, sockets } = entry;
+  if (game.phase === 'ended' && !entry.tutorial) recordGame(game); // once per game: career stats
   let watched = null; // every spectator sees the same thing: build it once
   for (const [pid, set] of sockets) {
     const state = isSpectator(pid) ? (watched ||= game.stateFor(pid, { spectator: true })) : game.stateFor(pid);
@@ -111,7 +131,7 @@ const actor = (game) => game.playerById(game.pending ? game.pending.pid : game.c
 // Once every person is out of the dungeon (escaped or knocked out), nobody is left to watch the bots
 // play: the rest of the game runs at simulation speed and everyone gets the final result.
 function onlyBotsLeft(game) {
-  return game.players.some((p) => !p.bot) && game.players.every((p) => p.bot || p.status !== 'in');
+  return game.players.some((p) => !p.bot) && game.players.every((p) => p.bot || (p.status !== 'in' && p.role !== 'dragon')); // a person playing the dragon still plays
 }
 function fastForward(entry) {
   const { game } = entry;
@@ -154,6 +174,7 @@ function attach(ws, entry, player) {
   if (!entry.sockets.has(player.id)) entry.sockets.set(player.id, new Set());
   entry.sockets.get(player.id).add(ws);
   player.connected = true;
+  clearTimeout(entry.closeTimer); entry.closeTimer = null; // back in time (a page reload)
   send(ws, { type: 'joined', code: entry.game.code, playerId: player.id, token: player.token });
   broadcast(entry);
 }
@@ -169,6 +190,22 @@ function attachSpectator(ws, entry) {
   broadcast(entry);
 }
 
+const anyoneHere = (entry) => entry.game.players.some((p) => !p.bot && p.connected);
+
+// close the game and send any spectators back to the tavern
+function closeGame(entry) {
+  clearTimeout(entry.botTimer); clearTimeout(entry.closeTimer);
+  if (games.get(entry.game.code) !== entry) return;
+  games.delete(entry.game.code);
+  for (const [, set] of entry.sockets) for (const sock of set) { send(sock, { type: 'closed', code: entry.game.code }); sock.gameCode = null; sock.playerId = null; }
+  entry.sockets.clear();
+}
+function closeIfEmpty(entry) {
+  if (anyoneHere(entry) || entry.closeTimer) return;
+  if (CLOSE_GRACE <= 0) return closeGame(entry);
+  entry.closeTimer = setTimeout(() => { entry.closeTimer = null; if (!anyoneHere(entry)) closeGame(entry); }, CLOSE_GRACE);
+}
+
 function detach(ws) {
   const entry = games.get(ws.gameCode);
   if (!entry) return;
@@ -176,12 +213,14 @@ function detach(ws) {
   if (isSpectator(ws.playerId)) { entry.sockets.delete(ws.playerId); return; }
   if (set) { set.delete(ws); if (set.size === 0) { entry.sockets.delete(ws.playerId); const p = entry.game.playerById(ws.playerId); if (p) p.connected = false; } }
   if (entry.game.phase === 'lobby' && !entry.sockets.has(ws.playerId)) entry.game.removePlayer(ws.playerId);
-  if (entry.game.players.every((p) => p.bot)) { clearTimeout(entry.botTimer); games.delete(entry.game.code); return; } // only bots left
+  if (entry.game.players.every((p) => p.bot)) { closeGame(entry); return; } // only bots left
   entry.lastActivity = Date.now();
   broadcast(entry);
+  closeIfEmpty(entry); // every person has gone: nobody is left to play, so there is nothing to watch
 }
 
 wss.on('connection', (ws) => {
+  send(ws, { type: 'build', id: BUILD });
   ws.on('message', (raw) => {
     let msg;
     try { msg = JSON.parse(raw); } catch { return; }
@@ -194,19 +233,21 @@ wss.on('connection', (ws) => {
           const entry = { game, sockets: new Map(), kicked: new Set(), lastActivity: Date.now() };
           games.set(code, entry);
           const p = game.addPlayer(msg.name);
+          p.profileId = profileIdFor(msg.profile);
           attach(ws, entry, p);
           break;
         }
         case 'join': {
           const code = String(msg.code || '').toUpperCase().trim();
           const entry = games.get(code);
-          if (!entry) throw new GameError(`No game with code ${code}`);
+          if (!entry) throw Object.assign(new GameError(`No game with code ${code}`), { gone: code });
           if (entry.tutorial && !entry.game.players.some((x) => x.token && x.token === msg.token)) throw new GameError('That is someone\'s tutorial game');
-          if (msg.token && entry.kicked.has(msg.token)) throw new GameError('You were removed from this game by the host');
+          if (msg.token && entry.kicked.has(msg.token)) throw Object.assign(new GameError('You were removed from this game by the host'), { gone: code });
           let p = msg.token ? entry.game.players.find((x) => x.token === msg.token) : null;
           // a game under way has no seat to take: watch it instead
-          if (!p && (msg.spectate || entry.game.phase !== 'lobby')) { if (entry.tutorial) throw new GameError('That is someone\'s tutorial game'); attachSpectator(ws, entry); break; }
+          if (!p && (msg.spectate || entry.game.phase !== 'lobby')) { if (entry.tutorial) throw new GameError('That is someone\'s tutorial game'); if (!anyoneHere(entry)) throw new GameError('Everyone has left that game'); attachSpectator(ws, entry); break; }
           if (!p) p = entry.game.addPlayer(msg.name);
+          p.profileId ||= profileIdFor(msg.profile);
           attach(ws, entry, p);
           break;
         }
@@ -319,13 +360,13 @@ wss.on('connection', (ws) => {
                 case 'leave': {
           const entry = games.get(ws.gameCode);
           detach(ws); ws.gameCode = null;
-          if (entry?.tutorial) { clearTimeout(entry.botTimer); games.delete(entry.game.code); } // nobody else can join it
+          if (entry?.tutorial) closeGame(entry); // nobody else can join it
           break;
         }
         default: break;
       }
     } catch (e) {
-      if (e instanceof GameError) send(ws, { type: 'error', message: e.message });
+      if (e instanceof GameError) send(ws, { type: 'error', message: e.message, ...(e.gone && { gone: e.gone }) });
       else { console.error(e); send(ws, { type: 'error', message: 'Server error: ' + e.message }); }
     }
   });

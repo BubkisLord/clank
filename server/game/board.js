@@ -8,15 +8,24 @@ import { makeRng, rand } from './util.js';
 //                                   shortcut: side (locked, down one side), passage: label (off the left edge, back in on the right) }
 
 export const RAGE_TRACK = [2, 2, 3, 3, 4, 4, 5];
+// 4-6 players: one more 3 on the track. Five or six thieves take more artifacts (each one angers the
+// dragon), and on the base track the marker would reach the top in most games; bot sims put the
+// marker's final place and the dragon damage per thief back in line with a 4-player base game.
+export const RAGE_TRACK_LARGE = [2, 2, 3, 3, 3, 4, 4, 5];
 export const RAGE_START = { 2: 2, 3: 1, 4: 0, 5: 0, 6: 0 }; // index by player count (1-player uses 2-player start)
 export const HEALTH_MAX = 10;
 export const CLANK_SUPPLY = 30;
+// Cave-ins: dragon attacks keep at most this many tunnels collapsed (4-6 players map in brackets). Cards
+// can bring more down; each later attack then clears two old ones until the dungeon is back at the cap.
+export const RUBBLE_MAX = 6, RUBBLE_MAX_LARGE = 7;
 export const DRAGON_CUBES = 24;
-export const DRAGON_CUBES_LARGE = 30; // 4-6 players: more thieves' cubes in the bag, so a few more black ones too
+// 4-6 players: with the longer rage track the base 24 black cubes keep the dragon's bite per thief where
+// it is in a 4-player game; six thieves add the most cubes to the bag, so their game gets three more black.
+export const dragonCubesLarge = (thieves) => (thieves >= 6 ? 27 : 24);
 export const MASTERY_POINTS = 20;
 export const MARKET_PRICE = 7;
 export const ARTIFACTS = [5, 7, 10, 15, 20, 25, 30];
-// The 4-6 players map (bigger, one more Depths row) holds three more artifacts: a second 10, 15 and 20.
+// The 4-6 players map (wider: 5-6 rooms a row) holds three more artifacts: a second 10, 15 and 20.
 export const LARGE_ARTIFACTS = [5, 7, 10, 10, 15, 15, 20, 20, 25, 30];
 
 
@@ -40,9 +49,10 @@ export class Board {
   }
   // Rooms next to this one. A mine cart track does not make its far end adjacent: teleports, adjacent
   // secrets and the dragon only follow ordinary tunnels.
-  connectedRooms(roomId) {
+  // Rooms one ordinary tunnel away. `rubble`: count collapsed tunnels too (a teleport goes straight through the rubble).
+  connectedRooms(roomId, { rubble = false } = {}) {
     const out = new Set();
-    for (const [a, b, o = {}] of this.tunnels) { if (o.collapsed || o.cart) continue; if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
+    for (const [a, b, o = {}] of this.tunnels) { if ((o.collapsed && !rubble) || o.cart) continue; if (a === roomId) out.add(b); if (b === roomId) out.add(a); }
     return [...out];
   }
   toJSON() { return { name: this.name, geometry: this.geometry, rooms: this.rooms, tunnels: this.tunnels.map(([a, b, o = {}]) => ({ from: a, to: b, ...o })) }; }
@@ -51,7 +61,7 @@ export class Board {
 // centre-to-centre: roomW 180 plus 60 of tunnel, room for a two-icon label
 const MIN_ROOM_GAP_X = 240;
 const RANDOM_GEOMETRY = { width: 1500, height: 1000, roomW: 180, roomH: 78, depthsY: 500 };
-const LARGE_GEOMETRY = { width: 1900, height: 1130, roomW: 180, roomH: 78, depthsY: 500 };
+const LARGE_GEOMETRY = { width: 1900, height: 1000, roomW: 180, roomH: 78, depthsY: 500 };
 
 // --- geometry helpers for the generator ---
 function segIntersectsRect(p, q, cx, cy, hw, hh) {
@@ -97,7 +107,9 @@ const NAMES = {
   artifact: { 5: 'Armory', 7: 'Treasury Vault', 10: 'Forgotten Vault', 15: 'Dragon Hoard', 20: 'Golem Workshop', 25: 'Troll Den', 30: "Dragon’s Nest" },
 };
 
-// large: the 4-6 players map — wider rows (5-6 rooms), a fifth Depths row and three more artifacts.
+// large: the 4-6 players map — wider rows (5-6 rooms) and three more artifacts. It is wider, not deeper:
+// a fifth Depths row (tried) lengthens every trip out, and bot sims lost twice as many thieves to the
+// countdown in the Depths as a 4-player base game does.
 export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = false } = {}) {
   const rnd = makeRng(seed);
   const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
@@ -108,7 +120,7 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
   const G = large ? LARGE_GEOMETRY : RANDOM_GEOMETRY;
   const rowSpec = large ? [
     { y: 175, n: 5, depths: false }, { y: 305, n: 6, depths: false }, { y: 435, n: 6, depths: false },
-    { y: 565, n: 6, depths: true }, { y: 695, n: 6, depths: true }, { y: 825, n: 6, depths: true }, { y: 955, n: 6, depths: true }, { y: 1080, n: 5 + (rnd() < 0.5 ? 1 : 0), depths: true },
+    { y: 565, n: 6, depths: true }, { y: 695, n: 6, depths: true }, { y: 825, n: 6, depths: true }, { y: 950, n: 5 + (rnd() < 0.5 ? 1 : 0), depths: true },
   ] : [
     { y: 175, n: 4, depths: false }, { y: 305, n: 5, depths: false }, { y: 435, n: 5, depths: false },
     { y: 565, n: 5, depths: true }, { y: 695, n: 5, depths: true }, { y: 825, n: 5, depths: true }, { y: 950, n: 4 + (rnd() < 0.5 ? 1 : 0), depths: true },
@@ -224,9 +236,9 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
     placeArtifact(10, [...rows[4], ...rows[5]]);
     placeArtifact(15, rows[5]);
     placeArtifact(15, [...rows[5], ...rows[6]]);
+    placeArtifact(20, rows[6]);
     placeArtifact(20, [...rows[6], ...rows[7]]);
-    placeArtifact(20, rows[7]);
-    if (!anteHas25) placeArtifact(25, [...rows[7], ...rows[8]]);
+    if (!anteHas25) placeArtifact(25, [...rows[6], ...rows[7]]);
   } else {
     placeArtifact(5, rows[2]);
     placeArtifact(7, rows[3]);
@@ -242,7 +254,8 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
   };
   const surfaceKinds = ['market', 'crystal', 'fountain', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain', 'plain'];
   const depthsKinds = ['market', 'market', 'crystal', 'crystal', 'crystal', 'fountain', 'fountain', 'monkey', 'major', 'major', 'major', 'minor', 'minor', 'minor', 'minor', 'plain', 'plain', 'plain'];
-  // the big map: more of everything for more thieves (a second surface market and crystal cave, and so on)
+  // the big map: more of everything for more thieves (a second surface market and crystal cave, and so on).
+  // Its extra Depths rooms mostly hold the extra artifacts, so the Depths extras show only in spare rooms.
   if (large) { surfaceKinds.push('market', 'crystal', 'minor', 'minor'); depthsKinds.push('market', 'crystal', 'fountain', 'major', 'major', 'minor', 'minor', 'minor'); }
   const surfacePool = surfaceKinds.map((k) => featureDefs[k]());
   const depthsPool = depthsKinds.map((k) => featureDefs[k]());
@@ -264,19 +277,20 @@ export function generateBoard(seed = Math.floor(rand() * 2 ** 31), { large = fal
   }
 
   // --- hazards ---
-  // the big map has ~40% more tunnels: footprints are rarer there, so a map holds about as many as a normal one
-  // (about 10) and the extra size is real distance, not more double-Boot tunnels
-  const footprints = large ? 0.12 : 0.17;
+  // the big map has ~25% more tunnels: footprints are rarer there, so a map holds about as many as a normal one
+  // (about 8) and the extra size is real distance, not more double-Boot tunnels
+  const footprints = large ? 0.10 : 0.14;
+  const monsterTunnels = 0.12;
   for (const t of tunnels) {
     const [a, b] = t; const o = t[2] = t[2] || {};
     if (a === 'start' || b === 'start') continue;
     const deep = byId[a].depths || byId[b].depths;
     const roll = rnd();
     if (roll < footprints) o.boots = 2;
-    // monster tunnels are fewer than they used to be but hit harder (1-3 swords, as on the printed boards):
+    // monster tunnels (12%) hit hard (1-3 swords, as on the printed boards):
     // up to 2 on the surface, up to 3 in the Depths
-    else if (roll < footprints + 0.09) { const m = rnd(); o.monsters = deep ? (m < 0.3 ? 1 : m < 0.7 ? 2 : 3) : (m < 0.55 ? 1 : 2); }
-    else if (roll < footprints + 0.17) o.oneWay = true;
+    else if (roll < footprints + monsterTunnels) { const m = rnd(); o.monsters = deep ? (m < 0.3 ? 1 : m < 0.7 ? 2 : 3) : (m < 0.55 ? 1 : 2); }
+    else if (roll < footprints + monsterTunnels + 0.08) o.oneWay = true;
   }
   // locks: every tunnel crossing the Vault pocket boundary is locked and otherwise plain;
   // tunnels inside the pocket are plain
@@ -369,12 +383,14 @@ export function reachableRooms(board, from, { reverse = false, skipLocked = fals
 // Shortcut), and only if the dungeon stays whole: every room that could get back to the exit still
 // can, and every room that could be reached from it still can. That is checked both with a Master
 // Key and without one, so nobody is ever left needing a key they do not have to get home.
-export function caveInCandidates(board) {
+// anywhere: surface tunnels may come down too (a card aimed anywhere on the map); the rest still holds.
+export function caveInCandidates(board, { anywhere = false } = {}) {
   const views = [{}, { skipLocked: true }];
   const before = views.map((v) => [reachableRooms(board, 'start', { ...v, reverse: true }), reachableRooms(board, 'start', v)]);
   const out = [];
   board.tunnels.forEach(([a, b, o = {}], i) => {
-    if (o.collapsed || o.cart || o.locked || o.shortcut || o.passage || !board.room(a)?.depths || !board.room(b)?.depths) return; // cart rails never collapse
+    if (o.collapsed || o.cart || o.locked || o.shortcut || o.passage) return; // cart rails never collapse
+    if (!anywhere && (!board.room(a)?.depths || !board.room(b)?.depths)) return;
     const whole = views.every((v, k) => {
       const back = reachableRooms(board, 'start', { ...v, reverse: true, without: i });
       const fwd = reachableRooms(board, 'start', { ...v, without: i });
@@ -464,5 +480,5 @@ export function addMineCarts(board, rnd = rand) {
 }
 
 export function publicRules() {
-  return { rageTrack: RAGE_TRACK };
+  return { rageTrack: RAGE_TRACK, rageTrackLarge: RAGE_TRACK_LARGE };
 }

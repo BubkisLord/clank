@@ -31,9 +31,14 @@ h1,h2,h3,h4 { font-family:var(--display); font-weight:700; margin:0; letter-spac
 /* ---------- panels & textures ---------- */
 .pane { position:relative; }
 .pane::before { content:""; position:absolute; inset:0; pointer-events:none; background-size:cover; background-position:center; opacity:.14; }
-#boardWrap::before { background-image:url(assets/tiles/tile-depths.jpg); opacity:.28; filter:saturate(.7); }
-#side::before { background-image:url(assets/tiles/tile-room.jpg); opacity:.10; }
-#me::before { background-image:url(assets/tiles/tile-market.jpg); opacity:.10; }
+/* the three panels: an accent tint under a soft painted backdrop (map: violet cavern, side column: slate stone, hand: umber leather) */
+#boardWrap::before, #side::before, #me::before { display:block; background-repeat:no-repeat; background-size:cover; background-position:center; filter:none; }
+#boardWrap::before { background-image:var(--map-bg, url(assets/panels/map.webp)); opacity:var(--map-bg-opacity, .55); }
+#side::before { display:none; } /* the side column scrolls: its backdrop is painted on the column itself (below) so it stays put */
+#me::before { background-image:url(assets/panels/hand.webp); opacity:.16; }
+#boardWrap { background:radial-gradient(ellipse at 50% 40%, #241a2e, var(--ink) 80%) !important; }
+#side { background:linear-gradient(rgba(26,27,38,.78), rgba(17,18,25,.78)), url(assets/panels/side.webp) center / cover no-repeat, #15161f !important; background-attachment:scroll !important; }
+#me { background:linear-gradient(#24170f, #160e0a) !important; }
 .frame { border:1px solid #5a3f27; box-shadow:inset 0 0 0 1px #1a100a, inset 0 0 0 3px #3a2719, inset 0 0 0 4px #1a100a; }
 
 /* ---------- lobby ---------- */
@@ -95,6 +100,38 @@ h1,h2,h3,h4 { font-family:var(--display); font-weight:700; margin:0; letter-spac
 .rage b.past { background:#4a2418; color:#c99; }
 .rage b.on { background:var(--ember); color:#fff; border-color:#ffb08a; box-shadow:0 0 10px rgba(226,90,53,.7); }
 #dragon .dm { font-size:11.5px; color:var(--muted); }
+/* the dragon bag: a pouch left of the rage track; hovering shows what is inside */
+#dragonBag { position:relative; flex:none; display:flex; }
+.bagbtn { position:relative; width:52px; padding:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.3); border:1px solid #5a3f27; border-radius:6px; box-shadow:none; cursor:default; transition:border-color .15s, background .15s; }
+.bagbtn:hover { border-color:var(--ember); background:rgba(226,90,53,.12); }
+.bagsvg { width:34px; height:34px; filter:drop-shadow(0 2px 2px rgba(0,0,0,.5)); }
+.bagsvg .body { fill:#7a4a2a; stroke:#2a160b; stroke-width:1.2; }
+.bagsvg .flap { fill:#93603a; stroke:#2a160b; stroke-width:1.2; stroke-linejoin:round; }
+.bagsvg .tie { fill:var(--ember); stroke:#2a160b; stroke-width:.8; }
+.bagsvg .cord { fill:none; stroke:var(--ember); stroke-width:1.4; stroke-linecap:round; }
+.bagsvg .shine { fill:none; stroke:rgba(255,220,180,.35); stroke-width:1.4; stroke-linecap:round; }
+.bagn { position:absolute; right:3px; bottom:3px; min-width:18px; height:18px; padding:0 4px; border-radius:9px; background:#1c110b; border:1px solid var(--ember); color:var(--text); font-family:var(--caps); font-size:11px; line-height:16px; text-align:center; }
+.bagpop { display:none; position:absolute; top:calc(100% + 8px); left:0; z-index:60; width:280px; padding:12px; background:var(--ink-2); border:1px solid #5a3f27; border-radius:10px; box-shadow:0 12px 32px rgba(0,0,0,.55); color:var(--text); text-align:left; }
+#dragonBag:hover .bagpop { display:block; }
+.bagpop::before { content:''; position:absolute; left:0; right:0; top:-10px; height:10px; } /* keeps the hover alive between pouch and panel */
+.bagtop { display:flex; align-items:baseline; justify-content:space-between; margin-bottom:8px; }
+.bagtop span { font-family:var(--caps); font-size:13px; letter-spacing:1px; color:var(--ember); }
+.bagtop b { font-size:12px; font-weight:normal; color:var(--muted); }
+.bagsplit { display:flex; height:8px; border-radius:4px; overflow:hidden; gap:1px; background:rgba(255,255,255,.06); margin-bottom:6px; }
+.bagsplit i { display:block; min-width:3px; }
+.bagsplit i.blk { background:#2b2b2b !important; }
+.bagrow { padding:7px 0; border-top:1px solid rgba(255,255,255,.07); }
+.bagrow.none { opacity:.4; }
+.bagrow .bh { display:flex; align-items:center; gap:7px; font-size:12.5px; }
+.bagrow .bn { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bagrow .bh b { font-family:var(--caps); font-weight:normal; font-size:14px; }
+.bagrow .bp { width:34px; text-align:right; color:var(--muted); font-size:11px; }
+.bagrow .bc { display:flex; flex-wrap:wrap; gap:3px; margin:6px 0 0 17px; }
+.cube { flex:none; width:10px; height:10px; border-radius:2px; background:var(--c); box-shadow:inset 0 -2px 0 rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.35); }
+.bagrow .bc .cube { width:9px; height:9px; }
+.cube.blk { background:#151515; box-shadow:inset 0 1px 0 rgba(255,255,255,.18), 0 0 0 1px #6d5d4a; }
+.bagfoot { margin:8px 0 0; padding-top:8px; border-top:1px solid rgba(255,255,255,.07); font-size:11px; line-height:1.45; color:var(--muted); }
+.bagfoot b { color:var(--text); font-weight:normal; }
 #dragon .dm b { color:var(--text); font-weight:normal; }
 #mainArea { flex:1; min-height:0; display:grid; grid-template-columns:minmax(0,1fr) 450px; grid-template-rows:minmax(0,1fr) auto; }
 #boardWrap { grid-column:1; grid-row:1; overflow:hidden; background:var(--ink); }
@@ -259,6 +296,15 @@ button.piles { font-family:var(--body); font-size:12.5px; font-weight:normal; le
   background:linear-gradient(var(--stone-1, #2c2633), var(--stone-2, #1f1a26)); color:var(--text); border:1px solid #6b5a3e; box-shadow:0 10px 30px rgba(0,0,0,.6);
   font-family:var(--body); font-size:13.5px; line-height:1.35; opacity:0; transform:translateY(4px); transition:opacity .12s, transform .12s; }
 #resTip.on { opacity:1; transform:none; }
+/* A card named in another card's text: hover it to read that card */
+.cardref { text-decoration:underline dotted; text-underline-offset:2px; cursor:help; }
+.cardtip { position:fixed; opacity:0; transform:translateY(6px) scale(.96); transform-origin:top left;
+  transition:opacity .16s ease-out, transform .18s cubic-bezier(.2,.8,.3,1); pointer-events:none; }
+.cardtip.on { opacity:1; transform:none; pointer-events:auto; }
+.cardtip .gloss { width:240px; padding:9px 11px; border-radius:7px; background:linear-gradient(var(--stone-1, #2c2633), var(--stone-2, #1f1a26));
+  color:var(--text); border:1px solid #6b5a3e; box-shadow:0 12px 32px rgba(0,0,0,.7); font-family:var(--body); font-size:13.5px; line-height:1.35; }
+.cardtip .gloss b:first-child { display:block; font-family:var(--caps); font-size:12px; letter-spacing:.5px; color:var(--gold); margin-bottom:3px; }
+.cardtip .card { box-shadow:0 12px 32px rgba(0,0,0,.7), 0 0 0 1px rgba(201,162,92,.25); }
 #resTip b { display:block; font-family:var(--caps); font-size:12px; letter-spacing:.5px; color:var(--gold); margin-bottom:3px; }
 #resTip em { display:block; font-style:normal; font-family:var(--caps); font-size:10.5px; letter-spacing:.4px; color:var(--muted); margin-top:5px; text-transform:uppercase; }
 #resTip b + em { margin:0 0 4px; }
@@ -326,7 +372,7 @@ table.score td:first-child, table.score th:first-child { text-align:left; font-f
   body[data-tab="map"] #boardWrap, body[data-tab="dungeon"] #side, body[data-tab="hand"] #me { display:flex !important; }
   #side { border-left:none; }
   #me { max-height:none; overflow-y:auto; border-top:none; }
-  #me::before { opacity:.06; }
+  #me::before { opacity:.1; }
   #meBottom { flex-direction:column; }
   #hand .card { --w:124px; }
   #tabbar { display:flex; flex:none; background:linear-gradient(#2b1c13, #1c110b); border-top:2px solid #5a3f27; padding:6px 8px calc(6px + env(safe-area-inset-bottom)); gap:6px; }
@@ -519,7 +565,15 @@ html.dark .pl .hp i.off { background:var(--stone-line); opacity:.7; }
 .theme-btn { flex:none; padding:5px 9px; font-size:15px; line-height:1; }
 #lobby .theme-btn, #waiting .theme-btn { position:fixed; top:14px; right:14px; z-index:5; }
 #waiting .back-btn { position:fixed; top:14px; left:14px; z-index:5; }
-@media (max-width: 900px) { #topbar .theme-btn { justify-self:end; } }
+/* the rage track, End game and the stacked theme/sound buttons share one height (the rage track's) */
+#topbar .top-right { flex:none; display:flex; align-items:stretch; gap:14px; }
+#topbar .top-btns { display:flex; flex-direction:column; justify-content:space-between; gap:4px; flex:none; }
+#topbar .top-btns .theme-btn { flex:1; padding:0 8px; font-size:13px; }
+@media (max-width: 900px) {
+  #topbar .top-right { display:contents; } /* phones keep the old grid placement */
+  #topbar .top-btns { justify-self:end; flex-direction:row; }
+  #topbar .top-btns .theme-btn { flex:none; padding:5px 9px; font-size:15px; }
+}
 
 /* ---------- text-only cards, printed-card look: flat colours, a thin inner frame, a solid title bar ---------- */
 :root { --card-face:#efe4ca; --card-frame:#b9a277; --card-edge:#3b2a1d; --card-rule:#cdb98c; }
@@ -625,7 +679,7 @@ html.dark { --card-border:#7a5f3c; }
    Deck Workshop
    ============================================================ */
 .workshop-btn { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; padding:10px 14px; font-size:13px; }
-.workshop-btn .muted { color:inherit; opacity:.7; font-size:11px; }
+.lobby-tools { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
 select { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); border:2px solid #8c6a3c; border-radius:6px; padding:6px 8px; font-size:14px; max-width:100%; }
 select:focus, textarea:focus { outline:2px solid var(--gold); outline-offset:1px; }
 textarea { font-family:var(--body); background:#f4e9cf; color:var(--parch-ink); border:2px solid #8c6a3c; border-radius:6px; padding:8px 10px; font-size:14px; width:100%; resize:vertical; box-shadow:inset 0 2px 6px rgba(0,0,0,.2); }
@@ -783,7 +837,7 @@ html:not(.dark) .ws-edhead .defer { color:var(--parch-ink); }
 
 /* in-page confirm dialog */
 .confirm-box { width:min(420px, 100%); gap:18px; }
-.confirm-box p { margin:0; font-size:17px; }
+.confirm-box p { margin:0; font-size:17px; white-space:pre-line; }
 .confirm-btns { display:flex; justify-content:flex-end; gap:10px; }
 .confirm-btns button { padding:9px 16px; font-size:13px; }
 
@@ -842,6 +896,8 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
 /* Dragon Presence */
 .room.dragon-here:not(.can-move):not(.can-teleport) { stroke:var(--ember); stroke-width:4; }
 .room.dragon-target:not(.can-move):not(.can-teleport) { stroke:var(--ember); stroke-dasharray:7 5; }
+.dragon-token.step { animation:dragonStep .4s ease-out; transform-box:fill-box; transform-origin:center; }
+@keyframes dragonStep { from { opacity:0; transform:scale(.6); } to { opacity:1; transform:scale(1); } }
 .dragon-token circle { fill:#2a0b07; stroke:var(--ember); stroke-width:2.5; filter:drop-shadow(0 0 8px rgba(226,90,53,.8)); }
 .dragon-token image { filter:drop-shadow(0 0 4px var(--ember)) hue-rotate(-20deg) saturate(2); pointer-events:none; }
 .dragon-ear text { font-size:16px; text-anchor:middle; }
@@ -857,16 +913,31 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
   background:rgba(42,12,8,.94); border:1px solid var(--ember); border-radius:10px; box-shadow:0 0 24px rgba(226,90,53,.4); pointer-events:none; }
 #heardNote.show { animation:bannerIn .4s cubic-bezier(.2,1.4,.4,1), fade .6s ease-in 5.4s forwards; }
 #heardNote.hidden { display:none; }
+/* still your turn: a gold banner that stays until you act */
+#nudgeNote { position:fixed; left:50%; top:96px; transform:translateX(-50%); z-index:73; width:min(460px, calc(100vw - 24px)); display:flex; gap:12px; align-items:center; padding:12px 16px;
+  background:rgba(38,26,8,.96); border:2px solid var(--gold); border-radius:10px; box-shadow:0 0 28px rgba(227,168,58,.5); pointer-events:none; }
+#nudgeNote.show { animation:bannerIn .4s cubic-bezier(.2,1.4,.4,1), nudgePulse 1.6s ease-in-out .4s infinite; }
+#nudgeNote.hidden { display:none; }
+#nudgeNote .ni { font-size:28px; flex:none; }
+#nudgeNote b { display:block; font-family:var(--display); font-size:17px; color:#ffe2a8; }
+#nudgeNote span { font-size:13px; color:var(--text); }
+@keyframes nudgePulse { 50% { box-shadow:0 0 40px rgba(227,168,58,.85); } }
+@media (prefers-reduced-motion: reduce) { #nudgeNote.show { animation:none; } }
 #heardNote img { width:32px; height:32px; flex:none; filter:drop-shadow(0 0 6px var(--ember)) hue-rotate(-20deg) saturate(2); }
 #heardNote b { display:block; font-family:var(--display); font-size:17px; color:#ffd2b8; }
 #heardNote span { font-size:13px; color:var(--text); }
-.dragon-next text { font-size:15px; }
+.dragon-path { fill:none; stroke:#ff5a2a; stroke-width:3; stroke-dasharray:6 5; filter:drop-shadow(0 0 4px rgba(255,90,42,.6)); animation:dragonPath 1s linear infinite; }
+.dragon-path.first { stroke-width:4; }
+@keyframes dragonPath { to { stroke-dashoffset:-11; } }
+@media (prefers-reduced-motion: reduce) { .dragon-path { animation:none; } }
 
 /* lobby: map modifiers beside the main panel */
 .wait-row { display:flex; gap:18px; align-items:flex-start; justify-content:center; width:100%; flex-wrap:wrap; }
-#waiting .wait-row > .scroll-panel:first-child { flex:0 1 680px; }
-#modifiers { flex:0 1 270px; width:auto; display:flex; flex-direction:column; gap:8px; }
-#modifiers h3 { margin:0 0 2px; font-family:var(--caps); letter-spacing:.08em; text-transform:uppercase; font-size:14px; color:var(--gold); }
+#waiting .wait-row > .scroll-panel:first-child { flex:0 1 620px; }
+#modifiers { flex:0 1 520px; width:auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; align-content:start; }
+#modifiers h3, #modifiers p { grid-column:1 / -1; }
+#modifiers .mod.wide { grid-column:1 / -1; }
+#modifiers h3 { margin:4px 0 0; font-family:var(--caps); letter-spacing:.08em; text-transform:uppercase; font-size:14px; color:var(--gold); }
 #modifiers .mod { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--stone-line); border-radius:6px; cursor:pointer; }
 #modifiers .mod.on { border-color:var(--gold-2); background:rgba(227,168,58,.08); }
 #modifiers .mod input { width:16px; height:16px; margin-top:3px; accent-color:var(--gold); flex:none; }
@@ -874,7 +945,8 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
 #modifiers .mod small { display:block; color:var(--muted); font-size:12.5px; line-height:1.35; margin-top:2px; }
 #modifiers .mod:has(input:disabled) { cursor:default; }
 #modifiers p { margin:2px 0 0; font-size:12.5px; }
-@media (max-width:1000px) { #modifiers { flex:0 1 680px; } }
+@media (max-width:1180px) { #modifiers { flex:0 1 620px; } }
+@media (max-width:520px) { #modifiers { grid-template-columns:1fr; } }
 html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
 
 /* workshop: decks and add-ons listed in groups; the pack type switch */
@@ -963,14 +1035,14 @@ html.dark .tut-do { color:var(--parch-ink); background:rgba(227,168,58,.16); bor
 #board.picking g[data-room]:not([data-pick]) { opacity:.45; }
 .room.can-pick { stroke-width:5; stroke-dasharray:14 6; cursor:pointer; animation:pickGlow 1.4s ease-in-out infinite; --pick:#d6b4ff; stroke:var(--pick); }
 .room.pick-light { --pick:#fff1b8; }
-.room.pick-blast { --pick:#ff7a3c; }
+.room.pick-blast, .room.pick-blastFrom { --pick:#ff7a3c; }
 g[data-pick]:hover .room { stroke:#fff; stroke-dasharray:none; }
 @keyframes pickGlow { 50% { filter:drop-shadow(0 0 9px var(--pick)); } }
 .light-pool { pointer-events:none; animation:lightFlicker 2.2s ease-in-out infinite; }
 @keyframes lightFlicker { 0%, 100% { opacity:.85; } 40% { opacity:1; } 70% { opacity:.7; } }
 .pick-badge circle { fill:#1a1220; stroke-width:2.5; }
 .pick-badge.pick-light circle { stroke:#ffcf5a; }
-.pick-badge.pick-blast circle { stroke:#ff7a3c; }
+.pick-badge.pick-blast circle, .pick-badge.pick-blastFrom circle { stroke:#ff7a3c; }
 .pick-badge.pick-room circle { stroke:#d6b4ff; }
 
 /* the vote to end the game early */
@@ -983,3 +1055,47 @@ g[data-pick]:hover .room { stroke:#fff; stroke-dasharray:none; }
 #endVote .tally { opacity:.75; }
 #endVote .ev-btns { display:flex; gap:8px; margin-top:8px; }
 #endVote .ev-btns:empty { display:none; }
+
+/* ---------- controller ---------- */
+#padRing { position:fixed; left:0; top:0; z-index:9999; pointer-events:none; border:3px solid var(--gold); border-radius:8px;
+  box-shadow:0 0 0 2px rgba(0,0,0,.55), 0 0 14px var(--gold); transition:transform .09s ease-out, width .09s ease-out, height .09s ease-out; }
+#padTip { position:fixed; left:0; top:0; z-index:10000; pointer-events:none; max-width:min(340px, 90vw); padding:8px 11px; border-radius:6px;
+  background:var(--ink, #15101a); color:var(--text, #eee); border:1px solid var(--gold); font-size:14px; line-height:1.35; white-space:pre-line; box-shadow:0 6px 20px rgba(0,0,0,.6); }
+body.pad-on, body.pad-on * { cursor:none !important; }
+
+/* Dragon Presence: Playable dragon */
+.card.dragon .banner { background:#7a1f12; box-shadow:none; }
+.card.dragon { background-image:linear-gradient(180deg, rgba(122,31,18,.18), transparent 60%); }
+.pl.dragon-pl .av { display:flex; align-items:center; justify-content:center; }
+.pl.dragon-pl .av img { width:80%; height:80%; filter:drop-shadow(0 0 3px var(--ember)); }
+.dragon-heard circle { fill:#2a0b07; stroke:#ff8a4a; stroke-width:2; opacity:.92; }
+.dragon-heard text { font-size:12px; font-weight:800; fill:#ffd3b0; text-anchor:middle; }
+.scent-trail { stroke:#ff8a4a; stroke-width:7; stroke-linecap:round; stroke-dasharray:2 10; filter:drop-shadow(0 0 6px rgba(255,138,74,.9)); }
+.scent-trail.last { stroke-width:9; animation:scentPulse 1.4s ease-in-out infinite; }
+@keyframes scentPulse { 50% { stroke-dashoffset:12; } }
+#results tr.dragon-row td, #results tr.dragon-row th { color:#ffb49a; }
+
+/* ---------- career record and deck at a glance (profile.js) ---------- */
+.career .pstats { grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); }
+.career .ps b { font-size:22px; }
+.favs, .recent { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.favs small, .recent small { font-family:var(--caps); font-size:10px; letter-spacing:1.5px; text-transform:uppercase; color:var(--parch-muted); margin-right:4px; }
+.favs span, .recent span { background:#fff8e6; border:1px solid #c9b282; border-radius:999px; padding:3px 10px; font-size:13px; }
+.favs b { font-family:var(--caps); color:#7a5200; }
+.recent span.won { border-color:#c78a22; box-shadow:inset 0 0 0 1px #c78a22; }
+.recent span.lost { opacity:.75; }
+.pnote, .gnote { font-size:13px; margin:0; }
+.glance-rows { display:flex; flex-direction:column; gap:5px; }
+.gl { display:grid; grid-template-columns:64px minmax(80px, 220px) 44px 1fr; align-items:center; gap:10px; font-size:13px; }
+.gl .gk { font-family:var(--caps); font-size:11px; letter-spacing:1px; text-transform:uppercase; color:var(--parch-ink); }
+.gl .gbar { height:10px; border-radius:5px; background:rgba(0,0,0,.08); border:1px solid #c9b282; overflow:hidden; }
+.gl .gbar i { display:block; height:100%; background:var(--kw-skill); }
+.gl[data-k="boots"] .gbar i { background:var(--kw-boots); } .gl[data-k="swords"] .gbar i { background:var(--kw-swords); }
+.gl[data-k="gold"] .gbar i { background:var(--kw-gold); } .gl[data-k="draw"] .gbar i { background:var(--kw-draw); } .gl[data-k="clank"] .gbar i { background:var(--kw-clank); }
+.gl b { font-family:var(--display); font-size:20px; text-align:right; }
+.gl .gs { color:var(--parch-muted); }
+#waitPlayers .who { cursor:pointer; } #waitPlayers .who:hover { text-decoration:underline; text-underline-offset:3px; }
+html.dark .favs span, html.dark .recent span { background:var(--stone-in); border-color:var(--stone-line); }
+html.dark .favs b { color:var(--stone-gold); }
+html.dark .gl .gbar { background:rgba(255,255,255,.06); border-color:var(--stone-line); }
+@media (max-width:600px) { .gl { grid-template-columns:56px 1fr 40px; } .gl .gs { grid-column:1 / -1; margin-top:-3px; } }

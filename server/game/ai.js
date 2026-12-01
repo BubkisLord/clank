@@ -15,7 +15,15 @@ import { SECRET_DEFS } from './secrets.js';
 import { HEALTH_MAX, MARKET_PRICE, CART_CLANK } from './board.js';
 import { rand } from './util.js';
 
-export const BOT_NAMES = ['Sir Pilfer', 'Mags the Quiet', 'Old Rattlebag', 'Wren Lightfoot', 'Brother Snatch', 'Lady Gloves', 'Tobin Twelvetoes', 'Nix'];
+// at most 20 characters, no quotes or apostrophes (player names are cleaned of them)
+export const BOT_NAMES = [
+  'Sir Pilfer', 'Mags the Quiet', 'Old Rattlebag', 'Wren Lightfoot', 'Brother Snatch', 'Lady Gloves', 'Tobin Twelvetoes', 'Nix',
+  'Sneaky Pete', 'Clanky McClankface', 'Lord Butterfingers', 'Grabby Abby', 'Pockets Malone', 'Shifty Steve',
+  'Baron von Yoink', 'Tiptoe Tess', 'Loud Larry', 'Duchess Dropsalot', 'Count Coinpurse', 'Fumbles',
+  'Greasy Gerald', 'Ned the Nimble', 'Madam Mayhem', 'Squeaky Boots', 'Uncle Swipes', 'Dame Fingerwiggle',
+  'Barnaby Bigbag', 'Clatterjack', 'Gutsy Gwen', 'Professor Plunder', 'Mister Sticky', 'Hasty Hilda',
+  'Wobbly Bob', 'The Great Grabbo', 'Rusty Lockpick', 'Kevin', 'Snorri Snoreless', 'Lucky Lou',
+];
 export const BOT_FIRST_NAMES = ['Sir', 'Old', 'Lady', 'Brother', 'Mags', 'Wren', 'Tobin', 'Nix', 'Thorin', 'Fiona', 'Garrick', 'Lydia', 'Roderick', 'Selene', 'Vex', 'Zara', 'Bram', 'Cora', 'Dorian', 'Elara', 'Finn', 'Gideon', 'Harlow', 'Isolde', 'Jasper', 'Kael', 'Lyra', 'Milo', 'Niamh', 'Orin', 'Peregrine', 'Quinn', 'Rhiannon', 'Soren', 'Tamsin', 'Ulric', 'Vesper', 'Wrenna', 'Xander', 'Yara', 'Zephyr'];
 
 // haste: >1 grabs the nearest artifact and runs; <1 walks further for a bigger one
@@ -84,6 +92,10 @@ function effectValue(list, ctx) {
             + (e.draw || 0) * ctx.drawW - (e.clank || 0) * ctx.clankW + (e.heal || 0) * ctx.healW + (e.teleport || 0) * 1.5;
         if (e.choose) v += e.choose.map((o) => effectValue(o.effects, ctx)).sort((a, b) => b - a).slice(0, e.pick || 1).reduce((s, x) => s + x, 0);
         if (e.when) v += 0.5 * effectValue(e.effects, ctx);
+        if (e.if) v += 0.5 * effectValue(e.then, ctx) + 0.5 * effectValue(e.else, ctx);
+        if (e.score) v += e.score * ctx.pointW;
+        if (e.replaceWith) v -= 1.5;
+        if (e.stealCard) v += ctx.canSteal?.(e.stealCard) ? 4 : -1; // only worth buying with a holder in reach // loses one of your bought cards
         if (e.discardThen) v += effectValue(e.discardThen, ctx) - 0.9;
         if (e.trash) v += 0.6;
         if (e.flag) v += 0.5;
@@ -92,7 +104,10 @@ function effectValue(list, ctx) {
         if (e.dragonAttack) v -= 1.5;
         if (e.caveIn) v -= 0.3; // a random tunnel: as likely to block your own way home
         if (e.blastTunnel) v += 0.2;
+        if (e.collapseAnywhere) v += 0.3;
         if (e.clearRubble) v += 0.2;
+        if (e.reopenRubble) v += 0.3;
+        if (e.goldPerRubble) v += 1.2; // about two collapsed tunnels' worth of gold
         if (e.light) v += 0.3;
         if (e.reveal) v += e.reveal === 'artifact' ? 0.6 : 0.3;
         if (e.buyTomes) v += 2;
@@ -103,6 +118,11 @@ function effectValue(list, ctx) {
         if (e.goldBonus) v += 0.8;
         if (e.freeAcquire) v += 1.5;
         if (e.rage) v -= 0.3 * e.rage;
+        if (e.transform) v += ctx.owns?.(e.transform.from) ? 2.5 : 0.2; // worth a lot once you hold the card it turns into something better
+        if (e.gainCard) v -= 1; // the only card gained this way so far is a curse (Morgul Wound)
+        if (e.perTag) v += 1.2 * effectValue(e.perTag.effects, ctx); // about one matching card in play
+        if (e.topOfDeck) v += 0.6;
+        if (e.scryDungeon) v += 0.5;
     }
     return v;
 }
@@ -116,10 +136,12 @@ function context(game, p) {
         cardW: S.cardW * (T.card || 1),
         bootW: p.status === 'in' ? S.bootW * (T.boot || 1) : 0,
         drawW: 1.4 * (T.draw || 1),
-        clankW: (0.35 + game.rage * 0.08 + p.damage * 0.05) * S.clankW * (T.clank || 1),
+        clankW: (0.35 + game.rageLevel() * 0.08 + p.damage * 0.05) * S.clankW * (T.clank || 1),
         healW: p.damage > 0 ? 0.9 : 0.1,
         goldW: S.backpack && !p.items.backpack ? 0.6 * (S.goldW || 1) : 0.6,
         pointW: 0.3 + 0.7 * late + (T.points || 0) + (S.points || 0),
+        owns: (id) => [p.deck, p.hand, p.discard, p.playArea].some((z) => z.some((c) => c.id === id)),
+        canSteal: (id) => { const near = new Set([p.room, ...game.board.connectedRooms(p.room)]); return game.players.some((o) => o !== p && o.status === 'in' && near.has(o.room) && [o.deck, o.hand, o.discard, o.playArea].some((z) => z.some((c) => c.id === id))); },
     };
 }
 
@@ -129,7 +151,7 @@ function lateness(game, p) {
     if (p.artifacts.length) l = Math.max(l, 0.6);
     if (game.players.some((x) => x.status !== 'in')) l = 1;
     if (p.status !== 'in') l = 1;
-    return Math.max(l, game.rage / 6);
+    return Math.max(l, game.rageLevel() / 6);
 }
 
 function cardValue(game, p, d, ctx = context(game, p)) {
@@ -207,7 +229,7 @@ function roomLoot(game, p, rid) {
 // is hunting the Depths by sound and the cart arrives down there.
 function cartCost(game, p, rid, risk = dragonRisk(game, p)) {
     if (game.turn?.flags.quietCarts && game.currentPlayer() === p) return 0; // greased wheels: no rattle this turn
-    const per = (0.35 + game.rage * 0.08 + p.damage * 0.05) * styleOf(p).clankW * (levelOf(game, p).tune?.clank || 1);
+    const per = (0.35 + game.rageLevel() * 0.08 + p.damage * 0.05) * styleOf(p).clankW * (levelOf(game, p).tune?.clank || 1);
     const hunted = game.dragonToken && game.board.room(rid)?.depths ? 0.4 + 1.5 * risk : 0;
     return CART_CLANK * (per + hunted);
 }
@@ -247,16 +269,16 @@ export function chooseTarget(game, p) {
     const haste = (S.haste || 1) * (lvl.tune?.haste || 1) * paceOf(game).haste; // >1 prefers near artifacts and a quick exit
     // a greedy thief keeps going when a rival escapes or the dragon is angry, until it is badly hurt
     const greed = S.greed && p.damage < 6;
-    const turnCost = haste * (1 + game.rage * 0.5 + hurt + (someoneOut ? (greed ? 3 : 8) : 0)) / (p.bot?.risk ?? 1);
+    const turnCost = haste * (1 + game.rageLevel() * 0.5 + hurt + (someoneOut ? (greed ? 3 : 8) : 0)) / (p.bot?.risk ?? 1);
     const homeAt = lvl.careless ? 8 : S.homeAt;
     // wants a backpack, and can afford one: plan a trip to the nearest market before (or after) the first artifact
     const packTrip = S.backpack && !p.items.backpack && game.market.backpack > 0 && p.gold >= MARKET_PRICE && p.damage < homeAt - 2;
     const market = packTrip ? game.board.rooms.filter((r) => r.market && here.dist[r.id] !== undefined).sort((a, b) => here.dist[a.id] - here.dist[b.id])[0] : null;
     const full = p.artifacts.length >= capacity && !market;
-    const goHome = full || (p.artifacts.length && (p.damage >= homeAt || (someoneOut && !greed) || game.rage >= (greed ? 8 : 5)));
+    const goHome = full || (p.artifacts.length && (p.damage >= homeAt || (someoneOut && !greed) || game.rageLevel() >= (greed ? 8 : 5)));
     const P = paceOf(game), round = Math.floor(game.turnNumber / game.players.length);
     // patient thieves keep looting before heading out, while nobody has left and it is safe
-    if (goHome && P.linger && round < P.linger && p.damage < 5 && game.rage < (P.calm ?? 5) && !someoneOut) {
+    if (goHome && P.linger && round < P.linger && p.damage < 5 && game.rageLevel() < (P.calm ?? 5) && !someoneOut) {
         const worth = (r) => roomLoot(game, p, r.id) + (r.depths ? 2 : 0) - here.dist[r.id] * 0.5;
         const loot = game.board.rooms.filter((r) => r.id !== p.room && here.dist[r.id] !== undefined && here.dist[r.id] <= 8 && roomLoot(game, p, r.id) > 0)
             .sort((a, b) => worth(b) - worth(a))[0];
@@ -266,7 +288,7 @@ export function chooseTarget(game, p) {
     if (market) return { room: market.id, why: 'backpack' };
 
     // deck-builders loiter near the entrance first, picking up secrets on the surface
-    if (!p.artifacts.length && round < (p.bot?.buildRounds || 0) && game.rage < 4) {
+    if (!p.artifacts.length && round < (p.bot?.buildRounds || 0) && game.rageLevel() < 4) {
         const near = game.board.rooms.filter((r) => !r.depths && !r.start && here.dist[r.id] !== undefined && here.dist[r.id] <= 4 && roomLoot(game, p, r.id) > 0)
             .sort((a, b) => here.dist[a.id] - here.dist[b.id])[0];
         return near ? { room: near.id, why: 'building' } : null;
@@ -382,7 +404,7 @@ function scoreLabel(game, p, label) {
     return 0;
 }
 
-const trashCandidates = (p) => [...p.hand, ...p.playArea, ...p.discard].filter((c) => c.id === 'stumble' || c.id === 'burgle');
+const trashCandidates = (p) => [...p.hand, ...p.playArea, ...p.discard].filter((c) => c.id === 'stumble' || c.id === 'burgle' || c.id === 'morgul_wound');
 
 function resolvePrompt(game, p, pending) {
     const opts = pending.options;
@@ -396,13 +418,21 @@ function resolvePrompt(game, p, pending) {
         const gain = (o) => [...game.board.connectedRooms(o.room)].filter((id) => game.board.room(id)?.depths && !game.explored(p, id, vis)).length;
         return { type: 'resolve', value: [...opts].sort((a, b) => gain(b) - gain(a))[0].value };
     }
+    if (pending.kind === 'blastFrom') { // Cave-ins anywhere: start next to whoever is furthest ahead (deepest)
+      const lead = game.activePlayers().filter((o) => o !== p).sort((a, b) => (game.board.room(b.room)?.y ?? 0) - (game.board.room(a.room)?.y ?? 0))[0];
+      const near = lead && opts.find((o) => o.room === lead.room || game.board.connectedRooms(lead.room).includes(o.room));
+      return { type: 'resolve', value: (near || [...opts].sort((a, b) => (game.board.room(b.room)?.y ?? 0) - (game.board.room(a.room)?.y ?? 0))[0]).value };
+    }
     if (pending.kind === 'blast') { // Cave-ins: bring down the tunnel to the deepest room, to slow whoever follows
         const depth = (rid) => game.board.room(rid)?.y ?? 0;
         return { type: 'resolve', value: [...opts].sort((a, b) => depth(b.room) - depth(a.room))[0].value };
     }
     if (title.includes('trash')) {
-        const order = (o) => (o.value == null ? 0 : o.card?.id === 'stumble' ? 3 : o.card?.id === 'burgle' ? 2 : -1);
+        const order = (o) => (o.value == null ? 0 : o.card?.id === 'morgul_wound' ? 4 : o.card?.id === 'stumble' ? 3 : o.card?.id === 'burgle' ? 2 : -1);
         pick = [...opts].sort((a, b) => order(b) - order(a))[0];
+    } else if (title.includes('on top of your deck') || title.includes('bring into the dungeon row')) { // the best card, or none
+        const best = [...opts].filter((o) => o.card).sort((a, b) => valueOf(b) - valueOf(a))[0];
+        pick = best && valueOf(best) > 0 ? best : opts.find((o) => o.value == null) || opts[0];
     } else if (title.includes('discard') || title.includes('replace')) {
         pick = [...opts].sort((a, b) => valueOf(a) - valueOf(b))[0];
     } else if (opts.every((o) => !o.card)) {
@@ -425,6 +455,7 @@ function buyOptions(game, p, L, ctx) {
 // ---------------- the turn ----------------
 export function nextAction(game, p) {
     if (game.phase !== 'playing') return null;
+    if (p.role === 'dragon') return dragonAction(game, p);
     if (game.pending) return game.pending.pid === p.id ? resolvePrompt(game, p, game.pending) : null;
     if (game.currentPlayer() !== p || !game.turn) return null;
     const t = game.turn;
@@ -507,5 +538,82 @@ export function nextAction(game, p) {
         if (tp) return { type: 'teleport', to: tp };
     }
 
+    return { type: 'endTurn' };
+}
+
+// ---------------- a bot playing the dragon (Dragon Presence: Playable dragon) ----------------
+// It goes by what the dragon is told: the thief whose scent it has (it sees their tunnels), thieves it can
+// see, then the loudest Clank! it heard; with nothing to go on it patrols towards the richest room it knows.
+const DRAFT_ORDER = ['dd_charge', 'dd_wingbeat', 'dd_prowl_d', 'dd_tracker', 'dd_echo', 'dd_dread', 'dd_breath', 'dd_sweep', 'dd_roar', 'dd_smoulder', 'dd_fury', 'dd_quake'];
+function dragonGoal(game, p) {
+    const d = game.dragonToken, dist = game.dragonDistances(d.room);
+    const q = d.scent && game.playerById(d.scent.pid);
+    if (q?.status === 'in' && dist[q.room] != null) return q.room;
+    const seen = game.activePlayers().filter((o) => dist[o.room] != null && game.dragonSeesThievesIn(o.room)).sort((a, b) => dist[a.room] - dist[b.room])[0];
+    if (seen) return seen.room;
+    const heard = Object.entries(d.heard || {}).filter(([rid]) => dist[rid] != null).sort((a, b) => (b[1] - dist[b[0]] * 0.3) - (a[1] - dist[a[0]] * 0.3))[0];
+    if (heard) return heard[0];
+    const rich = game.board.rooms.filter((r) => r.depths && dist[r.id] != null && game.knownRoomState(p, r.id)?.artifact)
+        .sort((a, b) => game.knownRoomState(p, b.id).artifact - game.knownRoomState(p, a.id).artifact)[0];
+    return rich?.id ?? null;
+}
+function dragonCardScore(game, p, e, goal) {
+    const d = game.dragonToken, t = game.turn, dist = game.dragonDistances(d.room);
+    const near = new Set([d.room, ...game.board.connectedRooms(d.room)]);
+    const thieves = game.activePlayers();
+    const far = goal ? (dist[goal] ?? 9) : 0;
+    let v = 0;
+    if (e.breath) v += 6 * thieves.filter((q) => q.room === d.room).length;
+    if (e.sweep) v += 3 * thieves.filter((q) => near.has(q.room) && game.board.room(q.room)?.depths).length;
+    if (e.moves) v += far > t.moves ? 2 + Math.min(e.moves, far - t.moves) : 0.5;
+    if (e.fly) v += far >= 2 && far <= e.fly ? 7 : 0;
+    if (e.sense) v += goal && !d.heard?.[goal] && !d.scent ? 2 : !goal ? 4 : 0.5;
+    if (e.roar) v += !goal || (!d.scent && !Object.keys(d.heard || {}).length) ? 4 : 1;
+    if (e.roarNear) v += 1.5;
+    if (e.scent) v += d.scent ? (d.scent.rounds <= 1 ? 4 : 1) : 0;
+    if (e.rage) v += 1.5;
+    if (e.attack) v += 3;
+    return v;
+}
+function dragonAction(game, p) {
+    const pr = game.pending;
+    if (pr) {
+        if (pr.pid !== p.id) return null;
+        if (pr.kind === 'dragonDraft') {
+            const rank = (o) => (o.card ? DRAFT_ORDER.indexOf(o.card.id) : 99);
+            const best = [...pr.options].filter((o) => o.card).sort((a, b) => rank(a) - rank(b))[0];
+            return { type: 'resolve', value: best ? best.value : pr.options[0].value };
+        }
+        if (pr.kind === 'fire') { // blind: the rooms next to the exit are where every thief must pass
+            const nearExit = pr.options.filter((o) => game.board.connectedRooms('start').includes(o.room));
+            const pool = nearExit.length ? nearExit : pr.options;
+            return { type: 'resolve', value: pool[Math.floor(rand() * pool.length)].value };
+        }
+        if (pr.kind === 'fly') {
+            const goal = dragonGoal(game, p);
+            const back = goal ? game.dragonDistances(goal) : {};
+            const best = [...pr.options].sort((a, b) => (back[a.room] ?? 99) - (back[b.room] ?? 99))[0];
+            return { type: 'resolve', value: best.value };
+        }
+        return { type: 'resolve', value: pr.options[0].value };
+    }
+    if (game.currentPlayer() !== p || !game.turn?.dragon) return null;
+    const t = game.turn, d = game.dragonToken;
+    if (game.dragonCanFury()) return { type: 'fury' }; // nobody left to hunt: rage at the keep
+    const goal = dragonGoal(game, p);
+    if (!t.played && p.hand.length) {
+        const best = p.hand.map((c) => ({ c, v: dragonCardScore(game, p, def(c).dragonPlay || {}, goal) })).sort((a, b) => b.v - a.v)[0];
+        if (best && best.v > 0) return { type: 'play', uid: best.c.uid };
+    }
+    if (t.moves > 0) {
+        const near = game.board.connectedRooms(d.room).filter((id) => game.board.room(id)?.depths);
+        if (goal && goal !== d.room) {
+            const back = game.dragonDistances(goal);
+            const step = near.filter((id) => back[id] != null).sort((a, b) => back[a] - back[b])[0];
+            if (step) return { type: 'move', to: step };
+        } else if (!goal && near.length) {
+            return { type: 'move', to: near[Math.floor(rand() * near.length)] };
+        }
+    }
     return { type: 'endTurn' };
 }

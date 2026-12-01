@@ -1,12 +1,13 @@
 import { makeBotProfile, STYLES, LEVELS, PACES } from './ai.js';
 import { uid, shuffle, rand } from './util.js';
-import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS } from './cards/index.js';
-import { RAGE_TRACK, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, DRAGON_CUBES_LARGE, MASTERY_POINTS, MARKET_PRICE, generateBoard, floodBoard, collapseTunnel, collapseTunnelAt, caveInCandidates, addMineCarts, CART_CLANK, publicRules } from './board.js';
-import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs } from './secrets.js';
+import { def, makeCard, publicDef, buildDungeonDeck, buildStartingDeck, buildReserve, allPublicDefs, CARD_DEFS, largePartyExtras } from './cards/index.js';
+import { RAGE_TRACK, RAGE_TRACK_LARGE, RAGE_START, HEALTH_MAX, CLANK_SUPPLY, DRAGON_CUBES, dragonCubesLarge, MASTERY_POINTS, MARKET_PRICE, generateBoard, floodBoard, collapseTunnelAt, caveInCandidates, RUBBLE_MAX, RUBBLE_MAX_LARGE, addMineCarts, CART_CLANK, publicRules } from './board.js';
+import { MAJOR_SECRETS, MINOR_SECRETS, SECRET_DEFS, buildSecretStack, publicSecretDefs, activePools, secretsIn } from './secrets.js';
 import { applyEffect, evalCondition } from './effects.js';
-import { BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
+import { dragonPlayerMethods, PLAYABLE_SENSE } from './dragon-player.js';
+import { BACKGROUNDS, BASE_DECK, DECK_SETTINGS, MODIFIERS, LIMITS as DECK_LIMITS, cleanSettings, registerDeck } from './cards/decks.js';
 
-const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'pink'];
+const COLORS = ['red', 'blue', 'green', 'yellow', 'purple', 'pink', 'orange']; // the seventh seat: six thieves and a playable dragon
 const MAX_PLAYERS = 4, MAX_LARGE = 6; // the 4-6 players modifier (options.modifiers.largeParty) seats six
 // starting Clank! by seat: later seats move later, so they start with less
 const START_CLANK = { 5: [3, 2, 1, 1, 0], 6: [3, 2, 2, 1, 1, 0] };
@@ -24,6 +25,7 @@ const PLACE = { depths: 'the Depths', crystal: 'a Crystal Cave' };
 export function endScore(d, p, b) {
   const e = d.endScore;
   if (!e) return 0;
+  if (e.withCard) return [...p.deck, ...p.hand, ...p.discard, ...p.playArea].some((c) => c.id === e.withCard) ? e.points : 0;
   if (e.perCard) return e.points * [...p.deck, ...p.hand, ...p.discard, ...p.playArea].filter((c) => c.id === e.perCard).length;
   if (e.perGold) return e.points * Math.floor(b.gold / e.perGold);
   if (e.mastery) return p.mastery ? e.points : 0;
@@ -50,7 +52,10 @@ export const AWARENESS = {
   slumbering: { label: 'Slumbering', moves: 1, wakeMoves: 1, range: 3, fade: 0.5, scent: 1, scentPull: 2 },
   stirring: { label: 'Stirring', moves: 1, wakeMoves: 2, range: Infinity, fade: 0.6, scent: 2, scentPull: 3 },
   awake: { label: 'Wide awake', moves: 2, wakeMoves: 3, range: Infinity, fade: 0.75, scent: 3, scentPull: 4.5 },
+  // a player is the dragon (see dragon-player.js): an extra seat, at least 3 players, Darkness always on
+  playable: PLAYABLE_SENSE,
 };
+export const PLAYABLE_MIN = 3;
 
 // Darkness reveal effects: which unexplored Depths rooms each kind finds (artifact rooms only while they still hold one)
 const REVEAL_KINDS = {
@@ -73,10 +78,10 @@ export class Game {
     this.attackSeq = 0;
     this.alerts = []; // per-player warnings shown as a popup (e.g. the dragon has found you)
     this.alertSeq = 0;
-    this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: strength } }
+    this.dragonToken = null; // Dragon Presence: { room, prev, target, leads: { roomId: { strength, pid, by: { pid: share } } } }
     this.version = 0;
     this.createdAt = Date.now();
-    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, addons: [], addonNames: [], modifiers: { ...Object.fromEntries(MODIFIERS.map((k) => [k, false])), largeParty: false }, dragonPresence: false, dragonAwareness: 'stirring' };
+    this.options = { autoEnd: true, botLevel: 'medium', botPace: 'mixed', deck: 'base', deckName: BASE_DECK.name, deckSettings: { ...DECK_SETTINGS }, addons: [], addonNames: [], modifiers: { ...Object.fromEntries(MODIFIERS.map((k) => [k, false])), largeParty: false }, extraSecrets: false, dragonPresence: false, dragonAwareness: 'stirring', dragonSeat: 'random' };
     this.deck = BASE_DECK;
     this.addons = []; // add-on packs shuffled into the deck
     this.customCards = [];
@@ -84,13 +89,23 @@ export class Game {
 
   setOption(key, value) {
     if (this.phase !== 'lobby') fail('Options can only be changed before the game starts');
+    // the seats there would be with this change: refuse one that leaves too many players seated
+    const fits = (o) => { if (this.players.length > this.maxPlayers(o)) fail(`Remove players first: that game seats ${this.maxPlayers(o)}`); };
+    const opts = (patch) => ({ ...this.options, ...patch, modifiers: { ...this.options.modifiers, ...(patch.modifiers || {}) } });
+    if (key === 'darkness' && !value && this.playableDragon()) fail('A playable dragon needs Darkness');
     if (MODIFIERS.includes(key)) this.options.modifiers[key] = !!value;
     else if (key === 'largeParty') {
-      if (!value && this.players.length > MAX_PLAYERS) fail(`Remove players first: without 4-6 players a game seats ${MAX_PLAYERS}`);
+      if (!value) fits(opts({ modifiers: { largeParty: false } }));
       this.options.modifiers.largeParty = !!value;
     }
-    else if (key === 'dragonPresence') this.options.dragonPresence = !!value;
-    else if (key === 'dragonAwareness' && AWARENESS[value]) this.options.dragonAwareness = value;
+    else if (key === 'dragonPresence') { if (!value) fits(opts({ dragonPresence: false })); this.options.dragonPresence = !!value; if (value && this.playableDragon()) this.options.modifiers.darkness = true; }
+    else if (key === 'extraSecrets') this.options.extraSecrets = !!value;
+    else if (key === 'dragonAwareness' && AWARENESS[value]) {
+      if (value !== 'playable') fits(opts({ dragonAwareness: value }));
+      this.options.dragonAwareness = value;
+      if (this.playableDragon()) this.options.modifiers.darkness = true;
+    }
+    else if (key === 'dragonSeat') this.options.dragonSeat = this.players.some((p) => p.id === value) || value === 'randomHuman' ? value : 'random';
     else if (key === 'botLevel' && LEVELS[value]) this.options.botLevel = value;
     else if (key === 'botPace' && PACES[value]) {
       this.options.botPace = value;
@@ -128,7 +143,9 @@ export class Game {
   }
   applySetting(k, on) {
     if (k === 'dragonPresence') this.options.dragonPresence = on;
+    else if (k === 'darkness' && !on && this.playableDragon()) return; // the playable dragon keeps the dark
     else this.options.modifiers[k] = on;
+    if (k === 'dragonPresence' && on && this.playableDragon()) this.options.modifiers.darkness = true;
   }
 
   // The host picks a deck in the lobby: as setDeck, and the defaults of the deck and add-ons apply (the host can change them after).
@@ -159,10 +176,12 @@ export class Game {
     const p = {
       id: uid('p'), token: uid('t') + uid('t'), name: cleanName(name),
       color: COLORS[this.players.length], connected: true,
-      deck: [], hand: [], discard: [], playArea: [], trashed: [],
+      deck: [], hand: [], discard: [], playArea: [], trashed: [], deeds: 0, // deeds: points earned by card effects (score)
       damage: 0, supply: CLANK_SUPPLY, gold: 0, room: 'start', artifacts: [], secrets: [],
       items: { masterKey: 0, backpack: 0, crowns: [] }, monkeyIdols: 0, mastery: false,
       status: 'in', koRescued: false, onCountdown: false,
+      tally: { monsters: 0, acquired: 0, damage: 0, cards: {} }, // for career stats (server/profiles-store.js)
+      profileId: null, // a person's public profile id (set by the server), so others can look up their record
       // bots get a play style (see ai.js); the table is dealt a mix
       bot: bot ? makeBotProfile(this.players.filter((x) => x.bot).map((x) => x.bot.style), this.options.botPace) : null,
     };
@@ -171,13 +190,16 @@ export class Game {
     return p;
   }
 
-  maxPlayers() { return this.options.modifiers.largeParty ? MAX_LARGE : MAX_PLAYERS; }
+  // a playable dragon takes an extra seat
+  maxPlayers(o = this.options) { return (o.modifiers.largeParty ? MAX_LARGE : MAX_PLAYERS) + (o.dragonPresence && o.dragonAwareness === 'playable' ? 1 : 0); }
+  gameError(m) { return new GameError(m); }
 
   removePlayer(pid, reason = 'left') {
     if (this.phase !== 'lobby') return;
     const i = this.players.findIndex((p) => p.id === pid);
     if (i >= 0) {
       this.log(`${this.players[i].name} ${reason}`);
+      if (this.options.dragonSeat === pid) this.options.dragonSeat = 'random';
       this.players.splice(i, 1);
       // the host (seat 0) must be a person
       const human = this.players.findIndex((p) => !p.bot);
@@ -188,24 +210,32 @@ export class Game {
 
   start() {
     if (this.phase !== 'lobby') fail('Already started');
-    const n = this.players.length;
+    const playable = this.playableDragon();
+    if (playable && this.players.length < PLAYABLE_MIN) fail(`A playable dragon needs at least ${PLAYABLE_MIN} players`);
+    if (playable) this.options.modifiers.darkness = true;
+    const n = this.players.length - (playable ? 1 : 0); // the thieves
     if (n < 1) fail('Need at least 1 player');
     this.phase = 'playing';
     const large = !!this.options.modifiers.largeParty;
     this.board = generateBoard(undefined, { large });
-    if (large) this.log('4-6 players: a bigger dungeon with a fifth Depths row and three more artifacts, and more in the market.');
+    if (large) this.log('4-6 players: a wider dungeon with three more artifacts, a longer rage track, more Boots in the dungeon deck and more in the market.');
     this.log('A new dungeon has been carved out for this heist.');
 
     // the deck and every add-on, shuffled together (a card in more than one pack adds up its copies)
     const packs = [this.deck, ...this.addons].map(registerDeck);
     const list = packs.flatMap((x) => x.list);
+    if (large) list.push(...largePartyExtras(list));
     this.customCards = [...new Set(packs.flatMap((x) => x.custom))];
     if (this.options.dragonPresence) {
       const nest = this.board.rooms.find((r) => r.artifact === 30) || this.board.rooms.filter((r) => r.depths).at(-1);
       this.dragonToken = { room: nest.id, prev: null, target: null, targetBy: null, why: null, next: null, leads: {}, scent: null, ignore: {} };
       this.dragonSense = AWARENESS[this.options.dragonAwareness] || AWARENESS.stirring;
-      this.dragonAim();
-      this.log(`Dragon Presence (${this.dragonSense.label}): the dragon lies in ${nest.name}. It hunts the Depths by sound — every Clank! you make down there tells it where to look.`);
+      this.hostId = this.players[0]?.id;
+      if (playable) this.setupDragonPlayer();
+      else {
+        this.dragonAim();
+        this.log(`Dragon Presence (${this.dragonSense.label}): a dragon lurks in the Depths. It hunts the Depths by sound — every Clank! you make down there tells it where to look.`);
+      }
     }
     if (this.options.modifiers.flooding) { this.board = floodBoard(this.board); this.log('Water has flooded parts of the Depths. Start your turn underwater and you must reach a dry room, or take 1 damage.'); }
     if (this.options.modifiers.mineCarts) {
@@ -222,8 +252,9 @@ export class Game {
     this.reserve = buildReserve();
     if (large) for (const k of Object.keys(this.reserve)) this.reserve[k] = Math.ceil(this.reserve[k] * 1.5);
     this.clankArea = {};
-    this.bag = { black: large ? DRAGON_CUBES_LARGE : DRAGON_CUBES };
+    this.bag = { black: large ? dragonCubesLarge(n) : DRAGON_CUBES };
     this.setAside = { black: 0 };
+    this.rageTrack = large ? RAGE_TRACK_LARGE : RAGE_TRACK;
     this.rage = RAGE_START[Math.max(2, n)] ?? 0;
     this.market = large ? { masterKey: 3, backpack: 3, crowns: [10, 9, 8, 7] } : { masterKey: 2, backpack: 2, crowns: [10, 9, 8] };
     this.masteryTokens = n;
@@ -243,8 +274,10 @@ export class Game {
     this.rooms = {};
     // the big map has more secret rooms: two sets of tokens
     const stack = (list) => shuffle(large ? [...buildSecretStack(list), ...buildSecretStack(list)] : buildSecretStack(list));
-    const majors = stack(MAJOR_SECRETS);
-    const minors = stack(MINOR_SECRETS);
+    // the base tokens, plus Extra secrets if ticked and the tokens of every modifier in play
+    const pools = activePools(this.options);
+    const majors = stack(secretsIn(MAJOR_SECRETS, pools));
+    const minors = stack(secretsIn(MINOR_SECRETS, pools));
     for (const r of this.board.rooms) {
       const rs = { artifact: null, majorSecret: null, minorSecrets: [], monkeyIdols: 0 };
       if (r.artifact && !removedRooms.has(r.id)) rs.artifact = r.artifact;
@@ -259,18 +292,21 @@ export class Game {
 
     // players: humans in random order, then the bots (also shuffled), so people always play first.
     // The seats are reshuffled, so remember who the host was.
-    this.hostId = this.players[0]?.id;
-    const humans = shuffle(this.players.filter((p) => !p.bot)), bots = shuffle(this.players.filter((p) => p.bot));
-    this.players.splice(0, this.players.length, ...humans, ...bots);
+    // The seats are reshuffled, so remember who the host was. A playable dragon keeps the last seat.
+    this.hostId = this.hostId ?? this.players[0]?.id;
+    const thieves = this.players.filter((p) => p.role !== 'dragon'), dragon = this.dragonPlayer();
+    const humans = shuffle(thieves.filter((p) => !p.bot)), bots = shuffle(thieves.filter((p) => p.bot));
+    this.players.splice(0, this.players.length, ...humans, ...bots, ...(dragon ? [dragon] : []));
     this.players.forEach((p, i) => {
       p.color = COLORS[i];
-      p.deck = buildStartingDeck();
       this.clankArea[p.id] = 0;
       this.bag[p.id] = 0;
+      if (p === dragon) return this.dragonStartMemory(p);
+      p.deck = buildStartingDeck();
       this.drawCards(p, 5, true);
     });
     const startClank = START_CLANK[n] || [3, 2, 1, 0];
-    this.players.forEach((p, i) => { this.addClank(p, startClank[i] || 0); });
+    this.players.forEach((p, i) => { if (p !== dragon) this.addClank(p, startClank[i] || 0); });
 
     // dungeon row without dragon symbols
     const held = [];
@@ -291,7 +327,10 @@ export class Game {
 
   // ---------------- helpers ----------------
   // who: only these players see the line (Darkness hides what happens out of sight); omitted = everyone
-  log(t, who) {
+  // at: a room the line gives away (where a thief is): a playable dragon that cannot see thieves there is not told
+  log(t, who, at) {
+    const dp = at && this.dragonToken?.heard && this.dragonPlayer();
+    if (dp && !this.dragonSeesThievesIn(at)) who = (who || this.players.map((p) => p.id)).filter((id) => id !== dp.id);
     this.logs.push({ n: this.logSeq++, t, ...(who ? { who } : {}) });
     if (this.logs.length > 300) this.logs.shift();
   }
@@ -346,6 +385,10 @@ export class Game {
     // current player knocked out mid-turn: their turn ends immediately
     if (this.turn && p.status === 'ko') { this.finishTurn(); changed = true; }
     // nothing left to do: end the turn automatically
+    else if (this.turn?.dragon) { // the dragon has played its card (or has none) and has no Moves left
+      const L = this.options.autoEnd && !this.pending && this.legalFor(p);
+      if (L && !L.hasAction) { this.log('The dragon has nothing left to do — its turn ends'); this.finishTurn(); changed = true; }
+    }
     else if (this.turn && this.options.autoEnd && p.hand.length === 0 && !this.pending) {
       const L = this.legalFor(p);
       if (L && !L.hasAction) { this.log(`${p.name} has nothing left to do — turn ends`); this.finishTurn(); changed = true; }
@@ -387,7 +430,8 @@ export class Game {
         p.supply -= add;
         this.clankArea[p.id] += add;
         this.log(`${p.name} makes ${add} Clank!`);
-        this.dragonHears(p, add);
+        if (this.playableDragon() && this.dragonToken) this.dragonHearsPlayable(p, add);
+        else this.dragonHears(p, add);
       }
     } else if (n < 0) {
       let r = -n;
@@ -400,24 +444,31 @@ export class Game {
     }
   }
 
-  heal(p, n) {
+  heal(p, n, at) {
     const h = Math.min(n, p.damage);
     if (h <= 0) return;
     p.damage -= h;
     p.supply += h;
-    this.log(`${p.name} heals ${h}`);
+    this.log(`${p.name} heals ${h}`, undefined, at); // at: a fountain, which gives away where they are
   }
 
   dealDamage(p, n, source) {
     if (p.status !== 'in' || n <= 0) return;
+    const before = p.damage;
     p.damage = Math.min(HEALTH_MAX, p.damage + n);
+    if (p.tally) p.tally.damage += p.damage - before;
     this.log(`${p.name} takes ${n} damage (${source})`);
     if (p.damage >= HEALTH_MAX) this.knockOut(p);
   }
 
   dangerCount() { return this.dungeonRow.filter((c) => c && def(c).danger).length; }
-  rageValue() { return RAGE_TRACK[Math.min(this.rage, RAGE_TRACK.length - 1)]; }
-  advanceRage() { this.rage = Math.min(this.rage + 1, RAGE_TRACK.length - 1); this.log(`The dragon's rage increases (now draws ${this.rageValue()} cubes)`); }
+  get rageTrack() { return this._rageTrack || RAGE_TRACK; }
+  set rageTrack(t) { this._rageTrack = t; }
+  rageValue() { return this.rageTrack[Math.min(this.rage, this.rageTrack.length - 1)]; }
+  // where the marker stands on the base game's track: the 4-6 players track is longer, and the bots
+  // judge the danger by this (base-track spaces) rather than by the raw index
+  rageLevel() { return (this.rage * (RAGE_TRACK.length - 1)) / (this.rageTrack.length - 1); }
+  advanceRage() { this.rage = Math.min(this.rage + 1, this.rageTrack.length - 1); this.log(`The dragon's rage increases (now draws ${this.rageValue()} cubes)`); }
 
   dragonAttack(extra = 0, reason = 'dungeon row') {
     for (const p of this.players) { this.bag[p.id] += this.clankArea[p.id]; this.clankArea[p.id] = 0; }
@@ -446,19 +497,53 @@ export class Game {
     this.lastAttack = { seq: ++this.attackSeq, n, drawn, reason, hits: Object.entries(hit).map(([pid, dmg]) => ({ pid, dmg, doubled: !!doubled[pid] })) };
     this.attacks.push(this.lastAttack);
     if (this.attacks.length > 6) this.attacks.shift();
-    if (this.options.modifiers.caveIns && this.phase === 'playing') this.caveIn(this.lastAttack);
-    if (this.dragonToken && this.phase === 'playing') this.dragonStep(); // the dragon lunges a room after every attack
+    // the Countdown Track's attacks do not bring the ceiling down: escaping at the end is pressure enough
+    if (this.options.modifiers.caveIns && this.phase === 'playing' && reason !== 'countdown') this.caveIn(this.lastAttack);
+    if (this.dragonToken && this.phase === 'playing') { if (this.playableDragon()) this.dragonLunge(); else this.dragonStep(); } // the dragon lunges a room after every attack
   }
 
   // Cave-ins: every dragon attack shakes down one tunnel in the Depths, if one can go without cutting
   // anyone off from the exit (see caveInCandidates in board.js). Collapsed tunnels are impassable.
+  // A card's cave-in (attack null) never clears old rubble; a dragon attack's does (see collapse).
   caveIn(attack) {
-    const c = collapseTunnel(this.board, rand);
-    if (!c) return;
-    const [a, b] = c;
+    const cands = caveInCandidates(this.board);
+    if (!cands.length) return;
+    const [a, b] = this.collapse(cands[Math.floor(rand() * cands.length)], (a, b) => `The ceiling gives way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} collapses!`, { natural: !!attack });
     const who = this.witnesses(a, b);
     if (attack) attack.collapsed = { from: a, to: b, ...(who ? { who } : {}) };
-    this.log(`The ceiling gives way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} collapses!`, who);
+  }
+
+  // Bring down tunnel i (a cave-in candidate), logging message(a, b). Returns [a, b].
+  // A natural (dragon attack) cave-in keeps the rubble at the cap: past it, the oldest rubble shifts and
+  // that tunnel opens again, up to two at a time, so rubble that cards piled on beyond the cap wears away
+  // over the following attacks. Cards' cave-ins never reopen anything.
+  rubbleMax() { return this.options.modifiers?.largeParty ? RUBBLE_MAX_LARGE : RUBBLE_MAX; }
+  collapse(i, message, { natural = false } = {}) {
+    const [a, b] = collapseTunnelAt(this.board, i);
+    this.log(message(a, b), this.witnesses(a, b));
+    (this.rubble ||= []).push(i);
+    if (!natural) return [a, b];
+    for (let k = 0; k < 2; k++) {
+      const down = this.collapsedTunnels();
+      if (down.length <= this.rubbleMax()) break;
+      this.reopen(down[0], (x, y) => `The rubble shifts: the tunnel between ${this.board.room(x).name} and ${this.board.room(y).name} is open again`);
+    }
+    return [a, b];
+  }
+  // Open collapsed tunnel i again (logging message(a, b) if given).
+  reopen(i, message) {
+    const [a, b, o = {}] = this.board.tunnels[i];
+    this.rubble = (this.rubble || []).filter((k) => k !== i);
+    if (!o.collapsed) return;
+    const { collapsed, ...rest } = o;
+    this.board.tunnels = this.board.tunnels.map((t, k) => (k === i ? [a, b, rest] : t));
+    if (message) this.log(message(a, b), this.witnesses(a, b));
+  }
+  // the collapsed tunnels, oldest first (rubble from before the list was kept comes first)
+  collapsedTunnels() {
+    const down = this.board.tunnels.map((t, i) => (t[2]?.collapsed ? i : -1)).filter((i) => i >= 0);
+    const order = (this.rubble || []).filter((i) => down.includes(i));
+    return [...down.filter((i) => !order.includes(i)), ...order];
   }
 
   // Darkness: the ids of the players who can see any of these rooms right now (thieves who are out see
@@ -474,7 +559,7 @@ export class Game {
   // tunnels and monsters, and never leaves the Depths.
   nextTurnIdx() {
     this.turnIdx = (this.turnIdx + 1) % this.players.length;
-    if (this.turnIdx === 0 && this.dragonToken && this.phase === 'playing') this.dragonRound();
+    if (this.turnIdx === 0 && this.dragonToken && this.phase === 'playing' && !this.playableDragon()) this.dragonRound();
   }
 
   // Clank! made in the Depths within earshot leaves a lead on that room, remembered with whoever made it.
@@ -483,9 +568,23 @@ export class Game {
     if (!d || !this.board.room(p.room)?.depths) return; // the surface is out of earshot
     const far = this.dragonDistances(d.room)[p.room];
     if (far == null || far > this.dragonSense.range) return; // too far away to hear
-    const lead = d.leads[p.room] || { strength: 0 };
-    d.leads[p.room] = { strength: lead.strength + n, pid: p.id };
+    const lead = d.leads[p.room] || { strength: 0, by: {} };
+    const by = { ...(lead.by || (lead.pid ? { [lead.pid]: lead.strength } : {})) };
+    by[p.id] = (by[p.id] || 0) + n;
+    d.leads[p.room] = { strength: lead.strength + n, pid: p.id, by };
     this.dragonAim();
+  }
+  // Take one thief's share out of a lead (they covered their tracks); the rest of the noise stays,
+  // credited to the loudest of the others. Returns whether they had any share in it.
+  dragonForget(rid, pid) {
+    const d = this.dragonToken, lead = d.leads[rid];
+    const by = lead.by || { [lead.pid]: lead.strength };
+    if (!by[pid]) return false;
+    const rest = { ...by }; delete rest[pid];
+    const strength = Object.values(rest).reduce((s, v) => s + v, 0);
+    if (strength < 0.3) delete d.leads[rid];
+    else d.leads[rid] = { strength, pid: Object.keys(rest).sort((a, b) => rest[b] - rest[a])[0], by: rest };
+    return true;
   }
 
   dragonDistances(from) {
@@ -543,11 +642,36 @@ export class Game {
     }
   }
 
+  // The rooms the dragon means to walk through, in order: its next room, then (if it is heading somewhere)
+  // each room it would pick after that, by the same rule dragonAim uses, until it reaches its target.
+  // Wandering, it only knows its next room. Empty when it stays put.
+  dragonPath() {
+    const d = this.dragonToken;
+    if (!d.next || d.next === d.room) return [];
+    const path = [d.next];
+    if (!d.target) return path;
+    const back = this.dragonDistances(d.target);
+    let cur = d.next;
+    while (cur !== d.target && path.length < 40) {
+      const near = this.board.connectedRooms(cur).filter((id) => this.board.room(id)?.depths && back[id] != null);
+      const step = near.sort((a, b) => back[a] - back[b])[0];
+      if (!step || back[step] >= back[cur]) break;
+      path.push(step);
+      cur = step;
+    }
+    return path;
+  }
+
   dragonRound() {
     const sense = this.dragonSense, d = this.dragonToken;
     const steps = this.countdown ? sense.wakeMoves : sense.moves; // once someone is out, the dragon wakes further
     for (let i = 0; i < steps && this.phase === 'playing'; i++) if (this.dragonStep({ sniff: true }) === 'stayed') break; // sniffs a found thief once a round
-    for (const k of Object.keys(d.leads)) { d.leads[k].strength *= sense.fade; if (d.leads[k].strength < 0.3) delete d.leads[k]; }
+    for (const k of Object.keys(d.leads)) {
+      const lead = d.leads[k];
+      lead.strength *= sense.fade;
+      if (lead.by) for (const id of Object.keys(lead.by)) lead.by[id] *= sense.fade;
+      if (lead.strength < 0.3) delete d.leads[k];
+    }
     // scent fades every round, even while it lurks with you; it only renews when it finds you again
     for (const k of Object.keys(d.ignore)) if (--d.ignore[k] <= 0) delete d.ignore[k];
     if (d.scent && --d.scent.rounds <= 0) { // it gives up on this thief for a couple of rounds, so it cannot just re-find them
@@ -572,7 +696,7 @@ export class Game {
     if (stay) {
       d.target = null;
       if (sniff) for (const p of prey) {
-        this.log(`The dragon lurks with ${p.name} in ${r0.name}`);
+        this.log(`The dragon lurks with ${p.name}`);
         this.alert(p, 'The dragon is still on you!', `It is lurking in ${r0.name} with you and sniffs you out again: you make 1 Clank!. Its attacks hit you for double damage until you get away, and you get +${FLEE_BOOTS} Boot on your turn to flee. It loses your scent in ${plural(d.scent.rounds, 'round')} unless it finds you again.`);
         this.addClank(p, 1);
       }
@@ -586,8 +710,11 @@ export class Game {
     d.prev = d.room;
     d.room = next;
     d.next = null;
+    // the last few steps, so clients can walk the token room by room instead of jumping
+    (d.moves ||= []).push({ seq: (d.moveSeq = (d.moveSeq || 0) + 1), from: d.prev, to: next });
+    if (d.moves.length > 8) d.moves.shift();
     const r = this.board.room(next);
-    this.log(`The dragon ${why} to ${r.name}`);
+    this.log(`The dragon ${why}`); // never where it is or where it is going: the map shows what thieves may know
     this.dragonFinds(this.activePlayers().filter((p) => p.room === next && !d.ignore[p.id]), r);
     this.dragonAim();
   }
@@ -596,6 +723,7 @@ export class Game {
     const d = this.dragonToken;
     for (const p of prey) {
       this.log(`The dragon sniffs out ${p.name}!`);
+      if (d.trail && d.scent?.pid !== p.id) d.trail = []; // a playable dragon follows the new scent's tunnels
       d.scent = { pid: p.id, rounds: this.dragonSense.scent };
       this.addClank(p, 1);
       const bite = Math.min(DRAGON_BITE, p.supply);
@@ -610,10 +738,10 @@ export class Game {
     const d = this.dragonToken;
     if (!d) return;
     let cleared = false;
-    if (d.scent?.pid === p.id) { d.scent = null; cleared = true; }
-    for (const [rid, lead] of Object.entries(d.leads)) if (lead.pid === p.id) { delete d.leads[rid]; cleared = true; }
+    if (d.scent?.pid === p.id) { d.scent = null; if (d.trail) d.trail = []; cleared = true; }
+    for (const rid of Object.keys(d.leads)) if (this.dragonForget(rid, p.id)) cleared = true;
     this.log(cleared ? `${p.name} covers their tracks: the dragon loses the trail` : `${p.name} covers their tracks`);
-    this.dragonAim();
+    if (!this.playableDragon()) this.dragonAim();
   }
 
   // Cave-ins card effect: the player picks a tunnel from their room to bring down. Only tunnels that could
@@ -623,25 +751,48 @@ export class Game {
     if (!cands.length) return this.log(`${p.name} finds no tunnel here that can be brought down`);
     // the map picks a tunnel by the room at its far end
     const other = (i) => { const [a, b] = this.board.tunnels[i]; return a === p.room ? b : a; };
-    const fire = (i) => {
-      const [a, b] = collapseTunnelAt(this.board, i);
-      this.log(`${p.name} blasts the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name}: it caves in!`, this.witnesses(a, b));
-    };
+    const fire = (i) => this.collapse(i, (a, b) => `${p.name} blasts the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name}: it caves in!`);
     if (cands.length === 1) return fire(cands[0]);
     this.prompt(p, { title: 'Explosives: choose a tunnel from here to bring down', kind: 'blast',
       options: cands.map((i, k) => ({ label: `Tunnel to ${this.board.room(other(i)).name}`, value: k, room: other(i) })), fresh: () => this.blastTunnel(p) }, (v) => fire(cands[v] ?? cands[0]));
   }
 
+  // Cave-ins card effect: bring down one tunnel anywhere on the map. The player picks a room, then a room
+  // next to it; the tunnel between them caves in. Only tunnels a cave-in could take (the dungeon stays whole).
+  collapseAnywhere(p) {
+    const cands = () => caveInCandidates(this.board, { anywhere: true });
+    const ends = (i) => this.board.tunnels[i].slice(0, 2);
+    const name = (rid) => this.board.room(rid).name;
+    const first = () => {
+      const rooms = [...new Set(cands().flatMap(ends))].filter((rid) => this.board.room(rid) && !this.board.room(rid).start);
+      if (!rooms.length) return this.log(`${p.name} finds no tunnel that can be brought down`);
+      this.prompt(p, { title: 'Cave-in: pick a room at one end of the tunnel', kind: 'blastFrom',
+        options: rooms.map((rid, k) => ({ label: name(rid), value: k, room: rid })), fresh: first }, (v) => second(rooms[v] ?? rooms[0]));
+    };
+    const second = (a) => {
+      const here = cands().filter((i) => ends(i).includes(a));
+      if (!here.length) return first(); // its tunnels can no longer come down: pick again
+      const other = (i) => { const [x, y] = ends(i); return x === a ? y : x; };
+      this.prompt(p, { title: `Cave-in: pick the room on the other side of the tunnel from ${name(a)}`, kind: 'blast',
+        options: here.map((i, k) => ({ label: `Tunnel to ${name(other(i))}`, value: k, room: other(i) })), fresh: () => second(a) },
+      (v) => this.collapse(here[v] ?? here[0], (x, y) => `${p.name} brings down the tunnel between ${name(x)} and ${name(y)}: it caves in!`));
+    };
+    first();
+  }
+
   // Cave-ins card effect: reopen every collapsed tunnel touching the player's room
   clearRubble(p) {
-    let n = 0;
-    this.board.tunnels = this.board.tunnels.map(([a, b, o = {}]) => {
-      if (!o.collapsed || (a !== p.room && b !== p.room)) return [a, b, o];
-      n++;
-      const { collapsed, ...rest } = o;
-      return [a, b, rest];
-    });
+    const here = this.collapsedTunnels().filter((i) => this.board.tunnels[i][0] === p.room || this.board.tunnels[i][1] === p.room);
+    for (const i of here) this.reopen(i);
+    const n = here.length;
     this.log(n ? `${p.name} clears the rubble: ${plural(n, 'collapsed tunnel')} ${n === 1 ? 'is' : 'are'} open again` : `${p.name} finds no rubble to clear here`);
+  }
+
+  // Cave-ins card effect: the oldest collapsed tunnel anywhere in the dungeon opens again
+  reopenOldestRubble(p) {
+    const [i] = this.collapsedTunnels();
+    if (i === undefined) return this.log(`${p.name} finds no rubble to clear`);
+    this.reopen(i, (a, b) => `${p.name} clears the way: the tunnel between ${this.board.room(a).name} and ${this.board.room(b).name} is open again`);
   }
 
   alert(p, title, text, kind = 'popup') {
@@ -680,12 +831,22 @@ export class Game {
   // called: the game was ended early by a vote. Thieves still inside then score as if they got out now.
   endGame({ called = false } = {}) {
     this.phase = 'ended';
+    this.endedEarly = called;
     this.turn = null;
     this.pending = null;
     this.queue = [];
     this.endVote = null;
-    this.results = this.players.map((p) => ({ pid: p.id, name: p.name, color: p.color, ...this.score(p, called && p.status === 'in') })).sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || (b.bestArtifact - a.bestArtifact));
-    this.log('Game over! ' + (this.results[0].total != null ? `${this.results[0].name} is the Greatest Thief in the Realm!` : 'Nobody escaped.'));
+    const dp = this.dragonPlayer();
+    this.results = this.players.filter((p) => p !== dp).map((p) => ({ pid: p.id, name: p.name, color: p.color, ...this.score(p, called && p.status === 'in') })).sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || (b.bestArtifact - a.bestArtifact));
+    const thief = this.results[0]?.total != null ? `${this.results[0].name} is the Greatest Thief in the Realm!` : 'Nobody escaped.';
+    if (dp) { // a playable dragon wins if the thieves average under DRAGON_WIN_AVG points, alongside the Greatest Thief
+      const r = this.dragonResult(this.results);
+      const row = { pid: dp.id, name: dp.name, color: dp.color, dragon: true, ...r, survived: null, total: null, breakdown: null };
+      if (!r.won) this.results.push(row);
+      else this.results.splice(this.results[0]?.total != null ? 1 : 0, 0, row);
+      const sum = `the thieves averaged ${r.avg} points (${r.won ? 'under' : 'not under'} ${r.need})`;
+      this.log(`Game over! ${r.won ? `The dragon (${dp.name}) wins: ${sum}.` : `The dragon (${dp.name}) loses: ${sum}.`} ${thief}`);
+    } else this.log('Game over! ' + thief);
   }
 
   // ---------------- ending the game early: the host calls a vote ----------------
@@ -738,7 +899,7 @@ export class Game {
       mastery: p.mastery ? MASTERY_POINTS : 0,
       cards: all.reduce((s, c) => s + (def(c).points || 0), 0),
     };
-    b.bonus = all.reduce((s, c) => s + endScore(def(c), p, b), 0);
+    b.bonus = all.reduce((s, c) => s + endScore(def(c), p, b), 0) + (p.deeds || 0);
     const total = survived ? Object.values(b).reduce((s, v) => s + v, 0) : null;
     return { survived, breakdown: b, total, bestArtifact: Math.max(0, ...p.artifacts) };
   }
@@ -749,13 +910,14 @@ export class Game {
     let guard = 0;
     while (guard++ < this.players.length + 1) {
       const p = this.currentPlayer();
+      if (p.role === 'dragon') { if (!this.activePlayers().length) break; return this.beginDragonTurn(p); }
       if (p.onCountdown) { this.countdownStep(p); if (this.phase !== 'playing') return; this.nextTurnIdx(); continue; }
       if (p.status !== 'in') { this.nextTurnIdx(); continue; }
       this.turnNumber++;
       this.turn = { skill: 0, swords: 0, boots: 0, clankMade: 0, negativeClank: 0, teleports: 0, flags: {}, enteredCrystalCave: false, conditionals: [], gemDiscount: 0, goldBonus: 0, skillPerClank: 0, deferred: [] };
       this.log(`— ${p.name}'s turn —`);
       if (this.dragonToken?.room === p.room) { this.turn.boots += FLEE_BOOTS; this.turn.fleeBoots = FLEE_BOOTS; this.log(`${p.name} starts in the dragon's room and gets +${FLEE_BOOTS} Boot to flee`); }
-      if (p.status === 'in' && this.board.room(p.room)?.flooded) { this.turn.noAir = true; this.log(`${p.name} is underwater: reach a dry room this turn or take 1 damage`); }
+      if (p.status === 'in' && this.board.room(p.room)?.flooded) { this.turn.noAir = true; this.log(`${p.name} is underwater: reach a dry room this turn or take 1 damage`, undefined, p.room); }
       this.see(p);
       return;
     }
@@ -776,6 +938,12 @@ export class Game {
 
   finishTurn() {
     const p = this.currentPlayer();
+    if (p.role === 'dragon') {
+      this.finishDragonTurn(p);
+      this.refillRow();
+      this.nextTurnIdx();
+      return this.beginTurn();
+    }
     if (this.turn?.noAir && !this.turn.flags.waterBreathing && p.status === 'in') {
       this.log(`${p.name} never came up for air`);
       if (p.supply > 0) { p.supply--; this.dealDamage(p, 1, 'out of air'); }
@@ -820,7 +988,7 @@ export class Game {
   // ---------------- tokens ----------------
   takeSecret(p, secret) {
     const d = SECRET_DEFS[secret.id];
-    this.log(`${p.name} finds a ${secret.major ? 'Major' : 'Minor'} Secret: ${d.name}`);
+    this.log(`${p.name} finds a ${secret.major ? 'Major' : 'Minor'} Secret: ${d.name}`, undefined, p.room);
     if (d.onPickup === 'rage') this.advanceRage();
     if (d.use === 'immediate') this.queueFront(p, d.effects, null);
     else p.secrets.push({ uid: uid('s'), id: d.id, major: !!secret.major });
@@ -836,15 +1004,17 @@ export class Game {
   enterRoom(p, rid, how = 'moves to') {
     const t = this.turn;
     this.see(p); // Darkness: remember the rooms around the old room as they are when you leave them
+    const from = p.room;
     p.room = rid;
     const r = this.board.room(rid);
-    this.log(`${p.name} ${how} ${r.name}`);
+    this.log(`${p.name} ${how} ${r.name}`, undefined, rid);
+    if (this.dragonToken?.trail) this.dragonTrail(p, from, rid); // a playable dragon on their scent sees the tunnel
     if (r.start) return this.escape(p);
-    if (t?.noAir && !r.flooded) { t.noAir = false; this.log(`${p.name} comes up for air`); }
-    if (r.crystal && !t.flags.ignoreCrystalCaves) { t.enteredCrystalCave = true; this.log(`${p.name} is exhausted by the Crystal Cave`); }
-    if (r.fountain) this.heal(p, 1);
+    if (t?.noAir && !r.flooded) { t.noAir = false; this.log(`${p.name} comes up for air`, undefined, rid); }
+    if (r.crystal && !t.flags.ignoreCrystalCaves) { t.enteredCrystalCave = true; this.log(`${p.name} is exhausted by the Crystal Cave`, undefined, rid); }
+    if (r.fountain) this.heal(p, 1, rid);
     const rs = this.rooms[rid];
-    if (r.monkeyShrine && rs.monkeyIdols > 0) { rs.monkeyIdols--; p.monkeyIdols++; this.log(`${p.name} takes a Monkey Idol`); }
+    if (r.monkeyShrine && rs.monkeyIdols > 0) { rs.monkeyIdols--; p.monkeyIdols++; this.log(`${p.name} takes a Monkey Idol`, undefined, rid); }
     else this.takeRoomSecret(p, rid);
     this.see(p);
   }
@@ -858,14 +1028,40 @@ export class Game {
   }
 
   // ---------------- legal move computation (for the UI) ----------------
+  // Would using a held token with this effect do anything now? (the Use button and the bots go by it)
+  secretHelps(p, eff, moves) {
+    const t = this.turn;
+    const here = (i) => this.board.tunnels[i][0] === p.room || this.board.tunnels[i][1] === p.room;
+    if (eff.heal) return p.damage > 0;
+    if (eff.boots) return moves.some((m) => !m.ok && m.reason && m.reason.startsWith('Need') && m.cost <= t.boots + eff.boots);
+    if (eff.swords) return this.dungeonRow.some((c) => c && def(c).kind === 'monster' && def(c).swords <= t.swords + eff.swords) || t.swords + eff.swords >= 2;
+    if (eff.teleport) return p.status === 'in';
+    if (eff.clank < 0) return (this.clankArea[p.id] || 0) > 0;
+    if (eff.clearRubble) return this.collapsedTunnels().some(here);
+    if (eff.collapseAnywhere) return caveInCandidates(this.board, { anywhere: true }).length > 0;
+    if (eff.light) return !!this.visibleRooms(p);
+    if (eff.clearScent) { const d = this.dragonToken; return !!d && (d.scent?.pid === p.id || Object.values(d.leads).some((l) => l.pid === p.id || l.by?.[p.id])); }
+    if (eff.flag === 'waterBreathing') return !!t.noAir && !t.flags.waterBreathing;
+    if (eff.flag === 'quietCarts') return !t.flags.quietCarts && moves.some((m) => m.cart);
+    if (eff.flag) return !t.flags[eff.flag];
+    return true;
+  }
+
   legalFor(p) {
     const t = this.turn;
     if (!t || this.currentPlayer() !== p || this.pending) return null;
+    if (t.dragon) return this.dragonLegal(p);
     const moves = [];
     const exhausted = t.enteredCrystalCave && !t.flags.ignoreCrystalCaves;
     const inDungeon = p.status === 'in';
-    for (const tn of inDungeon ? this.board.tunnelsFrom(p.room) : []) {
-      const cost = this.moveCost(p.room, tn);
+    const tunnels = inDungeon ? this.board.tunnelsFrom(p.room) : [];
+    // Cave-ins (Mole Gloves): this turn you may dig through rubble, for 1 extra Boot, clearing the tunnel
+    if (inDungeon && t.flags.digThrough) this.board.tunnels.forEach(([a, b, o = {}], i) => {
+      if (!o.collapsed) return;
+      if (a === p.room || (b === p.room && !o.oneWay)) tunnels.push({ to: a === p.room ? b : a, ...o, dig: i });
+    });
+    for (const tn of tunnels) {
+      const cost = this.moveCost(p.room, tn) + (tn.dig !== undefined ? 1 : 0);
       const monsters = t.flags.ignoreMonsterTunnels || tn.cart ? 0 : (tn.monsters || 0);
       const swordsUsed = Math.min(t.swords, monsters);
       const dmg = monsters - swordsUsed;
@@ -875,9 +1071,9 @@ export class Game {
       else if (t.boots < cost) reason = `Need ${cost} boots`;
       else if (tn.locked && !p.items.masterKey) reason = 'Locked (Master Key needed)';
       else if (dmg > 0 && (p.supply < dmg || p.damage + dmg >= HEALTH_MAX)) reason = 'Too dangerous';
-      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.passage ? { passage: true } : {}), ...(!tn.cart && this.board.room(p.room)?.flooded && this.board.room(tn.to)?.flooded ? { swim: true } : {}), ...(tn.cart ? { cart: true, clank: t.flags.quietCarts ? 0 : CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
+      moves.push({ to: tn.to, cost, monsters, swordsUsed, damage: dmg, locked: !!tn.locked, shortcut: !!tn.shortcut, ...(tn.passage ? { passage: true } : {}), ...(tn.dig !== undefined ? { dig: tn.dig } : {}), ...(!tn.cart && this.board.room(p.room)?.flooded && this.board.room(tn.to)?.flooded ? { swim: true } : {}), ...(tn.cart ? { cart: true, clank: t.flags.quietCarts ? 0 : CART_CLANK } : {}), ok: !reason, reason, via: 'move' });
     }
-    const teleports = t.teleports > 0 && inDungeon ? this.board.connectedRooms(p.room).filter((r) => r !== 'start' || p.artifacts.length > 0) : [];
+    const teleports = t.teleports > 0 && inDungeon ? this.board.connectedRooms(p.room, { rubble: true }).filter((r) => r !== 'start' || p.artifacts.length > 0) : [];
     const rs = this.rooms[p.room];
     const capacity = 1 + p.items.backpack;
     const canTakeArtifact = !!(inDungeon && rs && rs.artifact && p.artifacts.length < capacity);
@@ -889,11 +1085,7 @@ export class Game {
     const usefulSecrets = p.secrets.filter((sx) => {
       const d = SECRET_DEFS[sx.id];
       if (d.use !== 'held') return false;
-      const eff = d.effects[0];
-      if (eff.heal) return p.damage > 0;
-      if (eff.boots) return moves.some((m) => !m.ok && m.reason && m.reason.startsWith('Need') && m.cost <= t.boots + eff.boots);
-      if (eff.swords) return this.dungeonRow.some((c) => c && def(c).kind === 'monster' && def(c).swords <= t.swords + eff.swords) || t.swords + eff.swords >= 2;
-      return true;
+      return d.effects.some((eff) => this.secretHelps(p, eff, moves));
     }).map((sx) => sx.uid);
     const hasAction = moves.some((m) => m.ok) || teleports.length > 0 || canTakeArtifact || canBuy.length > 0 || acquirable.length > 0 || fightable.length > 0 || reserveBuy.length > 0 || t.swords >= 2 || usefulSecrets.length > 0 || t.deferred.length > 0;
     return { moves, teleports, canTakeArtifact, canBuy, acquirable, fightable, reserveBuy, canFightGoblin: t.swords >= 2, canEndTurn: p.hand.length === 0, mustPlayCards: p.hand.length > 0, usefulSecrets, hasAction, deferred: t.deferred.map((d, i) => ({ i, title: d.title })) };
@@ -903,12 +1095,16 @@ export class Game {
   gainCard(p, card) {
     const d = def(card);
     if (d.kind === 'device') { this.dungeonDiscard.push(card); this.log(`${p.name} uses ${d.name}`); this.queueBack(p, d.use, card); }
-    else { p.discard.push(card); this.log(`${p.name} acquires ${d.name}`); this.queueBack(p, d.acquire, card); }
+    else {
+      p.discard.push(card);
+      if (p.tally) { p.tally.acquired++; p.tally.cards[d.id] = (p.tally.cards[d.id] || 0) + 1; }
+      this.log(`${p.name} acquires ${d.name}`); this.queueBack(p, d.acquire, card);
+    }
   }
 
   moveRage(n) {
     const before = this.rage;
-    this.rage = Math.max(0, Math.min(this.rage + n, RAGE_TRACK.length - 1));
+    this.rage = Math.max(0, Math.min(this.rage + n, this.rageTrack.length - 1));
     if (this.rage !== before) this.log(`The dragon marker moves ${n > 0 ? 'up' : 'down'} (now draws ${this.rageValue()} cubes)`);
   }
 
@@ -941,6 +1137,7 @@ export class Game {
     }
     if (this.pending) fail('Waiting for a decision');
     if (this.currentPlayer() !== p || !this.turn) fail('Not your turn');
+    if (this.turn.dragon) return this.dragonAct(p, a);
     const t = this.turn;
     switch (a.type) {
       case 'play': {
@@ -979,6 +1176,7 @@ export class Game {
         if (t.swords < d.swords) fail(`Need ${d.swords} swords`);
         t.swords -= d.swords;
         if (card) { this.dungeonRow[a.slot] = null; this.dungeonDiscard.push(card); }
+        if (p.tally) p.tally.monsters++;
         this.log(`${p.name} defeats ${d.name}`);
         this.queueBack(p, d.defeat, card);
         break;
@@ -994,6 +1192,7 @@ export class Game {
         t.boots -= m.cost;
         t.swords -= swordsUsed;
         if (dmg > 0) { p.supply -= dmg; this.dealDamage(p, dmg, 'monster tunnel'); }
+        if (m.dig !== undefined) this.reopen(m.dig, (x, y) => `${p.name} digs through the rubble between ${this.board.room(x).name} and ${this.board.room(y).name}`);
         if (m.cart) { // the rattle is heard where the cart arrives (Dragon Presence listens in the Depths)
           this.enterRoom(p, a.to, 'rides a mine cart to');
           if (!t.flags.quietCarts) this.addClank(p, CART_CLANK);
@@ -1004,7 +1203,7 @@ export class Game {
       }
       case 'teleport': {
         if (t.teleports <= 0) fail('No teleport available');
-        if (!this.board.connectedRooms(p.room).includes(a.to)) fail('Not connected');
+        if (!this.board.connectedRooms(p.room, { rubble: true }).includes(a.to)) fail('Not connected');
         if (a.to === 'start' && p.artifacts.length === 0) fail('Need an Artifact to leave');
         t.teleports--;
         this.log(`${p.name} teleports`);
@@ -1016,7 +1215,8 @@ export class Game {
         if (!rs.artifact) fail('No artifact here');
         if (p.artifacts.length >= 1 + p.items.backpack) fail('You cannot carry another Artifact');
         p.artifacts.push(rs.artifact);
-        this.log(`${p.name} takes the ${rs.artifact}-point Artifact!`);
+        this.log(`${p.name} takes the ${rs.artifact}-point Artifact!`, undefined, p.room);
+        if (this.dragonToken?.heard && !this.dragonSeesThievesIn(p.room)) this.log(`A thief takes the ${rs.artifact}-point Artifact somewhere in the dark`, [this.dragonPlayer().id]);
         rs.artifact = null;
         this.advanceRage();
         break;
@@ -1029,7 +1229,7 @@ export class Game {
         else if (a.item === 'crown' && this.market.crowns.length) { p.items.crowns.push(this.market.crowns.shift()); }
         else fail('Item not available');
         p.gold -= MARKET_PRICE;
-        this.log(`${p.name} buys a ${a.item === 'masterKey' ? 'Master Key' : a.item === 'backpack' ? 'Backpack' : 'Crown'}`);
+        this.log(`${p.name} buys a ${a.item === 'masterKey' ? 'Master Key' : a.item === 'backpack' ? 'Backpack' : 'Crown'}`, undefined, p.room);
         break;
       }
       case 'useSecret': {
@@ -1090,6 +1290,7 @@ export class Game {
   // rules do not, and adjacent rooms are always visible, so every move is fully informed.
   // The rooms p can see right now, or null when p sees everything.
   visibleRooms(p) {
+    if (p?.role === 'dragon' && this.phase === 'playing') return this.dragonVisible();
     if (!this.options.modifiers?.darkness || this.phase !== 'playing' || (p && p.status !== 'in')) return null;
     const vis = new Set(this.board.rooms.filter((r) => !r.depths).map((r) => r.id));
     if (p) { vis.add(p.room); for (const id of this.board.connectedRooms(p.room)) vis.add(id); }
@@ -1101,9 +1302,10 @@ export class Game {
     const vis = p && this.visibleRooms(p);
     if (vis) this.remember(p, vis);
   }
-  remember(p, ids) {
+  // all: surface rooms too (a playable dragon remembers the surface as it was at the start: it never sees it)
+  remember(p, ids, all = false) {
     const mem = (this.memory ||= {})[p.id] ||= {};
-    for (const id of ids) { const r = this.board.room(id); if (r?.depths) mem[id] = { room: { ...r }, rs: structuredClone(this.rooms[id]) }; }
+    for (const id of ids) { const r = this.board.room(id); if (r?.depths || (all && r)) mem[id] = { room: { ...r }, rs: structuredClone(this.rooms[id]) }; }
   }
 
   // Darkness card effect: pick a room next to you and see the rooms around it, as if you stood there
@@ -1120,14 +1322,16 @@ export class Game {
   }
 
   // Darkness card effect: learn where one unexplored Depths room of a kind is, and what it holds now.
+  // Returns whether a room was revealed (false when there is none left to find, or no Darkness).
   reveal(p, kind) {
     const K = REVEAL_KINDS[kind];
     const vis = this.visibleRooms(p);
-    if (!K || !vis) return;
+    if (!K || !vis) return false;
     const dark = this.board.rooms.filter((r) => r.depths && K.is(r, this.rooms[r.id]) && !this.explored(p, r.id, vis));
-    if (!dark.length) return this.log(`${p.name} finds no unexplored ${K.none} left in the Depths`);
+    if (!dark.length) { this.log(`${p.name} finds no unexplored ${K.none} left in the Depths`); return false; }
     this.remember(p, [dark[Math.floor(rand() * dark.length)].id]);
     this.log(`${p.name} learns where ${K.what} lies`);
+    return true;
   }
 
   // What p knows of a room's tokens: live when visible, the snapshot when remembered, null if never seen.
@@ -1165,11 +1369,14 @@ export class Game {
     });
     let dragonToken = out.dragonToken;
     if (dragonToken) {
-      const d = this.dragonToken, seen = vis.has(d.room);
-      // its next room stays only when foreseen by a card (stateFor already limits that to the thief who played it)
-      dragonToken = { ...dragonToken, room: seen ? d.room : null, hidden: !seen || undefined, target: d.target && vis.has(d.target) ? d.target : null };
+      const d = this.dragonToken, seen = vis.has(d.room) || me?.role === 'dragon';
+      // its next room and route stay only when foreseen by a card (stateFor already limits that to the thief who played it)
+      // its steps show only between rooms this thief can see (a step into the dark just ends the walk)
+      const moves = (dragonToken.moves || []).map((m) => ({ seq: m.seq, from: vis.has(m.from) ? m.from : null, to: vis.has(m.to) ? m.to : null }));
+      dragonToken = { ...dragonToken, moves, room: seen ? d.room : null, hidden: !seen || undefined, target: d.target && vis.has(d.target) ? d.target : null, ...(d.target && vis.has(d.target) ? {} : { targetBy: null, why: null }) };
     }
-    return { ...out, board: { ...out.board, rooms: boardRooms, tunnels }, rooms, dragonToken };
+    const dark = { ...out, board: { ...out.board, rooms: boardRooms, tunnels }, rooms, dragonToken };
+    return me?.role === 'dragon' && this.phase === 'playing' ? this.dragonView(dark, me) : dark;
   }
 
   // a dragon attack as one player is told it: a cave-in out of their sight goes unmentioned
@@ -1182,26 +1389,28 @@ export class Game {
 
   // ---------------- public state ----------------
   static staticData() {
-    return { cards: allPublicDefs(), secrets: publicSecretDefs(), rules: publicRules(), marketPrice: MARKET_PRICE, healthMax: HEALTH_MAX };
+    return { cards: allPublicDefs(), backgrounds: BACKGROUNDS, secrets: publicSecretDefs(), rules: publicRules(), marketPrice: MARKET_PRICE, healthMax: HEALTH_MAX };
   }
 
   // spectator: someone watching who is not playing. They see everything a thief would see and more:
-  // the whole map under Darkness, every log line, and where the dragon will move next.
+  // the whole map under Darkness, every log line, and the dragon's path.
   stateFor(pid, { spectator = false } = {}) {
     const me = spectator ? null : this.playerById(pid);
     const cardView = (c) => ({ uid: c.uid, id: c.id });
     const cur = this.phase === 'playing' ? this.currentPlayer() : null;
     const players = this.players.map((p) => ({
-      id: p.id, name: p.name, color: p.color, bot: !!p.bot, botStyle: p.bot ? STYLES[p.bot.style]?.label : undefined, botAbout: p.bot ? STYLES[p.bot.style]?.about : undefined, connected: p.connected, status: p.status, koRescued: p.koRescued, onCountdown: p.onCountdown,
+      id: p.id, name: p.name, color: p.color, bot: !!p.bot, profileId: p.profileId || undefined, botStyle: p.bot ? STYLES[p.bot.style]?.label : undefined, botAbout: p.bot ? STYLES[p.bot.style]?.about : undefined, connected: p.connected, status: p.status, koRescued: p.koRescued, onCountdown: p.onCountdown,
       room: p.room, damage: p.damage, supply: p.supply, gold: p.gold, artifacts: p.artifacts, secrets: p.secrets.map((s) => ({ uid: s.uid, id: s.id })),
       items: p.items, monkeyIdols: p.monkeyIdols, mastery: p.mastery, clankArea: this.clankArea?.[p.id] ?? 0, inBag: this.bag?.[p.id] ?? 0,
       deckCount: p.deck.length, handCount: p.hand.length, shuffles: p.shuffles || 0, discard: p.discard.map(cardView), playArea: p.playArea.map(cardView), trashedCount: p.trashed.length,
       // deck contents are public knowledge but the order is secret: sent alphabetically
       deck: [...p.deck].map(cardView).sort((x, y) => def(x).name.localeCompare(def(y).name)), trashed: p.trashed.map(cardView),
       // your own hand, plus the hand of whoever is taking their turn (spectating)
-      hand: p.id === pid || p === cur ? p.hand.map(cardView) : undefined,
-      score: this.phase === 'playing' ? this.score(p, true).total : undefined,
-      scoreBreakdown: this.phase === 'playing' ? this.score(p, true).breakdown : undefined,
+      // (a playable dragon's hand is its secret: only spectators watch it)
+      hand: p.id === pid || (p === cur && (p.role !== 'dragon' || spectator)) ? p.hand.map(cardView) : undefined,
+      ...(p.role === 'dragon' ? { role: 'dragon' } : {}),
+      score: this.phase === 'playing' && p.role !== 'dragon' ? this.score(p, true).total : undefined,
+      scoreBreakdown: this.phase === 'playing' && p.role !== 'dragon' ? this.score(p, true).breakdown : undefined,
       allCards: this.phase === 'ended' ? [...p.deck, ...p.hand, ...p.discard, ...p.playArea].map(cardView) : undefined,
     }));
     const logs = this.logs.filter((l) => spectator || !l.who || l.who.includes(pid) || this.phase === 'ended').slice(-80).map(({ who, ...l }) => l);
@@ -1217,7 +1426,7 @@ export class Game {
       dungeonStart: this.deckCounts,
       dungeonDiscardTop: this.dungeonDiscard.length ? cardView(this.dungeonDiscard[this.dungeonDiscard.length - 1]) : null,
       reserve: this.reserve,
-      rage: this.rage, rageValue: this.rageValue(), danger: this.dangerCount(),
+      rage: this.rage, rageTrack: this.rageTrack, rageValue: this.rageValue(), danger: this.dangerCount(),
       bag: { black: this.bag.black, total: Object.values(this.bag).reduce((s, v) => s + v, 0) }, setAside: this.setAside.black,
       rooms: this.rooms, market: this.market, masteryTokens: this.masteryTokens, countdown: this.countdown,
       currentPlayer: this.currentPlayer()?.id, turn: this.turn, turnNumber: this.turnNumber,
@@ -1228,9 +1437,10 @@ export class Game {
       lastAttack: this.lastAttack ? this.attackFor(this.lastAttack, pid, spectator) : null,
       attacks: this.attacks.map((a) => this.attackFor(a, pid, spectator)), attackSeq: this.attackSeq,
       alerts: this.alerts.filter((a) => a.pid === pid), alertSeq: this.alertSeq,
-      dragonToken: this.dragonToken ? { room: this.dragonToken.room, target: this.dragonToken.target, scent: this.dragonToken.scent, awareness: this.dragonSense.label,
-        // foreseen next room: only for the thief who played a card that reveals it, during their turn (spectators always see it)
-        next: spectator || (me && me === this.currentPlayer() && this.turn?.flags.foreseeDragon) ? this.dragonToken.next : undefined } : null,
+      dragonToken: this.dragonToken ? { room: this.dragonToken.room, target: this.dragonToken.target, targetBy: this.dragonToken.target ? this.dragonToken.targetBy : null, why: this.dragonToken.target ? this.dragonToken.why : null, scent: this.dragonToken.scent, awareness: this.dragonSense.label, moves: this.dragonToken.moves || [],
+        // foreseen route (its next room, then the rest of the way to its target): only for the thief who played a
+        // card that reveals it, during their turn (spectators always see it)
+        ...(spectator || (me && me === this.currentPlayer() && this.turn?.flags.foreseeDragon) ? { next: this.dragonToken.next, path: this.dragonPath() } : {}) } : null,
       customCards: Object.fromEntries(this.customCards.map((id) => [id, publicDef(CARD_DEFS[id])])),
     };
     return spectator ? out : this.darkView(out, me);
@@ -1238,3 +1448,5 @@ export class Game {
 }
 
 export { GameError };
+
+Object.assign(Game.prototype, dragonPlayerMethods);

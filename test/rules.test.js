@@ -233,9 +233,10 @@ test('every dragon attack gets a new number, even after the chronicle is full', 
   assert.equal(g.stateFor(g.players[0].id).attacks.at(-1).seq, a + 1);
 });
 
-test('the base dungeon deck matches the reference card list: 100 cards, 26 dragon symbols', async () => {
+test('the base dungeon deck matches the reference card list: 100 cards, 26 dragon symbols, plus the 6 promos', async () => {
   const { BASE_CARDS } = await import('../server/game/cards/decks.js');
-  const n = (f) => BASE_CARDS.filter(f).reduce((s, d) => s + d.qty, 0);
+  assert.equal(BASE_CARDS.filter((d) => d.set === 'promo').reduce((s, d) => s + d.qty, 0), 6);
+  const n = (f) => BASE_CARDS.filter((d) => d.set !== 'promo').filter(f).reduce((s, d) => s + d.qty, 0);
   assert.equal(n(() => true), 100);
   assert.equal(n((d) => d.kind === 'monster'), 20);
   assert.equal(n((d) => d.kind === 'device'), 10);
@@ -387,7 +388,7 @@ test('players see what is left in the Dungeon Deck as counts, never the order', 
   const g = setup();
   const s = g.stateFor(g.players[0].id);
   assert.equal(Object.values(s.dungeonLeft).reduce((a, b) => a + b, 0), s.dungeonDeckCount);
-  assert.equal(Object.values(s.dungeonStart).reduce((a, b) => a + b, 0), 100);
+  assert.equal(Object.values(s.dungeonStart).reduce((a, b) => a + b, 0), 106);
   assert.ok(!('dungeonDeck' in s));
   for (const [id, n] of Object.entries(s.dungeonLeft)) assert.ok(n <= s.dungeonStart[id], id);
 });
@@ -529,6 +530,28 @@ test('scent fades even while it lurks with you, and then it loses interest inste
   assert.notEqual(d.room, p.room, 'it wandered off');
 });
 
+test('covering your tracks removes only your own noise from a room someone else was loud in too', () => {
+  const g = setup(3, { dragonPresence: true, dragonAwareness: 'awake' });
+  const [, b, c] = g.players;
+  const d = g.dragonToken;
+  b.room = c.room = roomAt(g, 3);
+  g.addClank(b, 2);
+  g.addClank(c, 1); // c was loud there last, but most of the noise is b's
+  g.clearScent(b);
+  assert.equal(d.leads[b.room].strength, 1, 'only c\'s noise is left');
+  assert.equal(d.leads[b.room].pid, c.id);
+  assert.equal(d.targetBy, c.id, 'it is after c now');
+  assert.equal(g.stateFor(b.id).dragonToken.targetBy, c.id, 'and thieves are told whose noise it follows');
+  g.clearScent(c);
+  assert.equal(d.leads[c.room], undefined);
+  assert.equal(d.target, null);
+  // the log never says where it is or where it is going
+  b.room = roomAt(g, 3); g.addClank(b, 3);
+  g.dragonStep();
+  const line = g.logs.filter((l) => l.t.startsWith('The dragon')).at(-1).t;
+  assert.ok(!g.board.rooms.some((r) => line.includes(r.name)), line);
+});
+
 test('awareness: a slumbering dragon only hears nearby noise', () => {
   const g = setup(2, { dragonPresence: true, dragonAwareness: 'slumbering' });
   const p = g.players[1];
@@ -540,7 +563,7 @@ test('awareness: a slumbering dragon only hears nearby noise', () => {
 
 test('card effects for Dragon Presence: cover your tracks, and foresee its next move', async () => {
   const { cleanCard } = await import('../server/game/cards/decks.js');
-  const card = cleanCard({ id: 'x', name: 'Smoke Bomb', kind: 'companion', cost: 1, play: [{ clearScent: true }, { flag: 'foreseeDragon' }] });
+  const card = cleanCard({ id: 'x', name: 'Hush Powder', kind: 'companion', cost: 1, play: [{ clearScent: true }, { flag: 'foreseeDragon' }] });
   assert.deepEqual(card.play, [{ clearScent: true }, { flag: 'foreseeDragon' }]);
   const g = setup(2, { dragonPresence: true });
   const p = cur(g);
@@ -555,8 +578,24 @@ test('card effects for Dragon Presence: cover your tracks, and foresee its next 
   const seen = g.stateFor(p.id).dragonToken.next;
   assert.ok(seen && g.board.connectedRooms(d.room).includes(seen));
   assert.equal(g.stateFor(g.players.find((x) => x !== p).id).dragonToken.next, undefined, 'only for the player who played it');
+  assert.equal(g.stateFor(g.players.find((x) => x !== p).id).dragonToken.path, undefined, 'nor its path');
   g.dragonStep();
   assert.equal(d.room, seen, 'the foreseen move is the move it makes');
+});
+
+test('foreseeing the dragon shows its whole path to its target, and it walks that path', () => {
+  const g = setup(2, { dragonPresence: true, dragonAwareness: 'awake' });
+  const p = cur(g), other = g.players.find((x) => x !== p);
+  const d = g.dragonToken;
+  other.room = roomAt(g, 4);
+  g.addClank(other, 3); // the card player stays outside the dungeon, off the dragon's way
+  assert.equal(g.stateFor(p.id).dragonToken.path, undefined, 'hidden without the card');
+  g.turn.flags.foreseeDragon = true;
+  const path = g.stateFor(p.id).dragonToken.path;
+  assert.equal(path.length, 4, 'four rooms away: four steps');
+  assert.equal(path[0], d.next);
+  assert.equal(path.at(-1), other.room, 'it ends at the noise');
+  for (const room of path) { g.dragonStep(); assert.equal(d.room, room, 'each step is the one shown'); }
 });
 
 test('bots do not end their turn in the dragon\'s room when they can walk out', async () => {

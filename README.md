@@ -38,6 +38,38 @@ explanation is open the bot waits (the client sends `tutorialHold`). Progress su
 reload. Completed lessons get a tick in the lesson list. Tutorial games are hidden from the open
 games list and only their owner can join them.
 
+## Player records
+
+Click a player (their seat in a game, or their name in the waiting room) to see their career:
+win rate, games played, escape rate, average score and place, artifacts, monsters, cards
+acquired, damage taken, favourite cards and recent heists. **Your record** in the tavern shows
+your own. In a game, the sheet also has **Deck at a glance**: what the player's cards give per
+hand of five (Skill, Boots, Swords, Gold, Draw, Clank!), as bars.
+
+There are no accounts. Each browser keeps a random key in localStorage and the server stores
+the record under a hash of it, in `data/profiles` (or `$CLANK_DATA/profiles`). Clearing the
+browser's site data starts a new record. A game is recorded when it ends. Tutorials are not
+recorded, and neither is a game ended by vote before anyone took an Artifact.
+
+## Controller
+
+Plug in any standard gamepad (Xbox, PlayStation, Switch Pro…) and press a button; a gold ring appears and the mouse cursor hides until you move the mouse again. It works on every screen: lobby, waiting room, workshop, game and dialogs.
+
+| Button | Does |
+| --- | --- |
+| D-pad / left stick | Move the ring to the nearest thing in that direction (scrolls a panel at its edge) |
+| A | Click it (cycles a dropdown's options) |
+| B | Back / close (Esc) |
+| X | Play all cards |
+| Y | Show the card's or room's text |
+| LB / RB | Jump between areas: players, map, Dungeon Row, your cards (switches tabs on a phone layout) |
+| LT / RT | Zoom the map out / in |
+| Right stick | Pan the zoomed map |
+| Start | End turn |
+| Back / View | Dungeon Deck list |
+
+The ring jumps to cards as they come up: the choices in a dialog when one opens, and your new hand when it is dealt. Code: `public/gamepad.js`.
+
 ## Tests
 
 ```bash
@@ -65,6 +97,7 @@ server/game/secrets.js     Major/Minor secret tokens (from the rulebook)
 server/game/cards/*.js     Card data — see cards/README.md to add cards
 public/                    Vanilla JS client (board SVG, hand, dungeon row, prompts; tutorial.js)
 server/game/tutorial.js    Sets up tutorial games (one easy bot, stacked opening hand)
+server/profiles-store.js   Career records (data/profiles); public/profile.js shows them
 test/sim.test.js           Random-play simulation
 ```
 
@@ -88,16 +121,36 @@ Every game uses a freshly generated dungeon and turns end automatically.
   **Side passages** (one, or two on the 4-6 players map) join a room on the left edge to one on the
   right edge, round the outside of the map. Monster tunnels are fewer but hold 1-3 monsters (3 only in the Depths).
 - **Spectating**: anyone can watch a game under way (the 👁 list in the tavern, or join with its code
-  once it has started). Spectators see the whole map even under Darkness, every log line, and where
-  the dragon moves next under Dragon Presence.
+  once it has started). Spectators see the whole map even under Darkness, every log line, and the
+  dragon's path under Dragon Presence.
+- **Playable dragon** (Dragon Presence → Awareness → *Playable dragon*): one player is the dragon. It
+  adds a seat (4 becomes 5, 6 becomes 7), needs at least 3 players and turns Darkness on. The host picks
+  who plays it, or leaves it to a random person (no bots) or a random player (bots too); it moves after
+  every thief. It starts with only two cards. Each turn it picks one of five cards for its dragon deck
+  (`server/game/cards/dragon-deck.js`; few give extra Moves), may play one card from a hand of three, and
+  moves 1 room (2 once someone is out, +1 per dragon attack since its last turn, plus its cards). It knows
+  the whole map as it was at the start but only sees changes in its room and the Depths rooms next to it,
+  and sees thieves only in its own room. It never sees the surface, so it cannot watch where thieves
+  come down into the Depths. It is told where Clank! is made in the Depths,
+  and while it has a thief's scent it sees each tunnel they take. Finding a thief works as usual
+  (a bite, Clank!, the scent) and ends its movement. It wins if the thieves average under 30 points
+  (a thief lost in the Depths scores 0), and it wins alongside the Greatest Thief, if there is one.
+  Once no thief is left in the Depths it can unleash its *Fury* instead of playing a card: it breathes
+  fire up into a surface room it picks (blind) and each thief there takes 2 damage, so thieves heading
+  out are still in danger. It is told whether it hit anyone.
+  Rules in `server/game/dragon-player.js`; bots can play the dragon too.
 - **Ending early**: the host can call a vote to end the game (⏹ End game). It ends once more than half
   of the people connected agree; thieves still inside then score as if they got out.
 - **Turns** end automatically once all cards are played and no action remains (nothing
   affordable, nowhere to go, nothing useful to use).
 - **Modifiers** (the panel beside the lobby; the host ticks any mix):
-  - *Cave-ins*: every dragon attack brings down a tunnel between two Depths rooms. A tunnel only
+  - *Cave-ins*: every dragon attack (except the Countdown Track's) brings down a tunnel between two
+    Depths rooms. Dragon attacks keep at most 6 tunnels collapsed (7 on the 4-6 players map): one more and the
+    oldest rubble shifts, opening that tunnel again. Cards that cave tunnels in (Explosives and the like) can
+    go past that and never reopen anything; each dragon attack afterwards clears two old ones until the
+    dungeon is back at the cap. A tunnel only
     collapses if every room can still reach the exit and be reached from it, with or without a
-    Master Key. Mine cart rails never collapse. In Darkness a collapse is only logged (and shown in the attack banner) for thieves who can see one end of the tunnel; others find the rubble when they get there, and remember it.
+    Master Key. Mine cart rails never collapse. A Teleport still reaches the room on the far side of a collapsed tunnel. In Darkness a collapse is only logged (and shown in the attack banner) for thieves who can see one end of the tunnel; others find the rubble when they get there, and remember it.
   - *Flooded rooms*: about a third of the Depths floods (Sunken Treasures); swimming between flooded
     rooms costs 1 extra Boot, and starting a turn underwater means reaching a dry room or taking 1 damage.
   - *Mine carts*: two or three cart tracks link rooms three or four tunnels apart and at most two rows
@@ -107,21 +160,40 @@ Every game uses a freshly generated dungeon and turns end automatically.
   - *Darkness*: in the Depths you see your own room and the rooms next to it; rooms you have seen
     show what they held when you last saw them, the rest are blank. Bots only chase artifacts they
     have seen and explore for the rest (they still route by the true tunnel hazards).
-  - *4-6 players*: seats up to six (purple and pink join the colours). The dungeon is bigger
-    (1900×1130, 5–6 rooms a row and a fifth Depths row) and holds ten artifacts: a second 10, 15
-    and 20. More secret rooms (two sets of secret tokens), a second surface market and crystal cave,
+  - *4-6 players*: seats up to six (purple and pink join the colours). The dungeon is wider, not
+    deeper (1900×1000, 5–6 rooms a row, the usual four Depths rows) and holds ten artifacts: a second
+    10, 15 and 20. More secret rooms (two sets of secret tokens), a second surface market and crystal cave,
     3 Master Keys, 3 Backpacks and Crowns 10/9/8/7 in the market, and half as many again of each
-    Reserve card, and 30 black cubes in the dragon bag instead of 24. Footprint tunnels are rarer on the
-    big map, so it holds about as many as a normal map (about 10): the extra size is real distance. Starting Clank! by seat is 3 2 1 1 0 for five and 3 2 2 1 1 0 for six. With
+    Reserve card. The rage track is one space longer (2 2 3 3 3 4 4 5), the dragon bag holds 24 black
+    cubes (27 with six thieves), and the dungeon deck gets one more copy of its six best Boots cards
+    (most Boots, then cheapest: in the base deck Boots of Swiftness, Dead Run, Move Silently, Rebel
+    Scout, Brawn vs. Boots and Flying Carpet). Footprint tunnels are rarer on the
+    big map, so it holds about as many as a normal map (about 8): the extra size is real distance.
+    These numbers come from bot sims (thousands of games per setting) tuned so that five or six
+    thieves escape, get lost, take dragon damage and score about as in a 4-player base game; a fifth
+    Depths row, a 9–10 space track, more black cubes and extra Skill or Swords cards all scored worse. Starting Clank! by seat is 3 2 1 1 0 for five and 3 2 2 1 1 0 for six. With
     fewer than five players, one artifact room per missing player is removed (at most three).
     Unticking it is refused while more than four are seated.
-- **Deck and add-ons**: the host picks one deck (a full dungeon deck, such as the base game) and
+- **Secrets** (`server/game/secrets.js`): the rulebook's tokens are always in. *Extra secrets* (off by
+  default, under Modifiers) shuffles in generic extras: Jeweled Idol (5 pts), Elixir of Might, Scroll
+  of Recall, Hoard Pile (Major); Scroll of Blinking, Muffling Draught, Silver Ring (2 pts), Lucky Charm (Minor).
+  Each modifier and Dragon Presence adds its own tokens automatically when on — Flooded rooms: Sunken
+  Crown, Draught of Gills, Pearl, Air Bladder; Cave-ins: Blasting Powder, Miner's Pick, Gold Vein; Mine
+  carts: Old Track Map, Cart Oil; Darkness: Cartographer's Map, Glowstone; Dragon Presence: Dragon
+  Scale, Scent-Masking Salve, Scrying Shard. Secret rooms draw from the whole pool, so more tokens
+  dilute rather than add rooms. A token's `pool` field says which games it is in.
+- **Deck and add-ons**: the host picks one deck (a full dungeon deck: the base game, or *Middle-earth*,
+  120 cards from The Hobbit and The Lord of the Rings whose cards name each other: Elrond reforges the
+  Shards of Narsil into Andúril, the Balrog brings down a tunnel and returns Gandalf as the White, the
+  Nazgûl keep coming back unless Éowyn or Glorfindel is in play; its map sits over a photo of New Zealand's
+  Hollyford Valley, public domain, by Pseudopanax on Wikimedia Commons) and
   ticks any number of add-ons, whose cards are shuffled in (the whole dungeon deck holds at most 200
   cards; a card in several packs adds up its copies). Built-in add-ons: *Sunken Treasures* (turns on
-  Flooded rooms), *Promos*, and three small sets for the optional rules: *Dragon Presence* (lose the
-  dragon's scent, see its next move), *Mine Carts* (quiet cart rides) and *Cave-ins* (clear rubble
-  to reopen collapsed tunnels, blast a tunnel of your choice with Explosives (bought and used only in the Depths), or
-  Enrage the dragon to bring two down) and *Darkness* (Light shows the rooms around a room next to
+  Flooded rooms) and three small sets for the optional rules: *Dragon Presence* (lose the
+  dragon's scent, see its path), *Mine Carts* (quiet cart rides) and *Cave-ins* (clear rubble
+  to reopen collapsed tunnels, blast a tunnel of your choice with Explosives (bought and used only in the Depths) or any tunnel on the map with a Demolition Charge, or
+  Enrage the dragon to bring two down; dig through rubble with Mole Gloves, earn gold from it with the
+  Salvager, and more) and *Darkness* (Light shows the rooms around a room next to
   you; Reveal cards show where one unexplored Fountain, Market, artifact or the Monkey Shrine lies). Each pack's settings (edited in the Workshop) say which modifiers it
   switches on and whether it switches Dragon Presence on; the host can still change them, and
   unticking an add-on switches off only what nothing else asks for.

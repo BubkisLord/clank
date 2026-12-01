@@ -57,12 +57,12 @@ for (const n of [2, 3, 4]) {
       }
       assert.equal(g.phase, 'ended', 'game should end');
       assert.ok(Array.isArray(g.results));
-      // row+deck+discard+player-owned dungeon cards = 100
+      // row+deck+discard+player-owned dungeon cards = 106
     }
   });
 }
 
-test('card stats sum: dungeon deck has 100 cards', async () => {
+test('card stats sum: dungeon deck has 106 cards (100 base + 6 promos)', async () => {
   const { buildDungeonDeck } = await import('../server/game/cards/index.js');
-  assert.equal(buildDungeonDeck().length, 100);
+  assert.equal(buildDungeonDeck().length, 106);
 });

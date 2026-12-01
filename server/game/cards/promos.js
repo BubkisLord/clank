@@ -1,4 +1,4 @@
-// Promo cards that work with this engine. Source: github.com/kevinkey/klank promo.yml + card.rb.
+// Promo cards that work with this engine; they are part of the base dungeon deck. Source: github.com/kevinkey/klank promo.yml + card.rb.
 // Not included (need rules this game does not have yet): Door to Before, Snack Table, Dire Wolf,
 // Enchanted Dice, Magic Spectacles, Wand of Time, Mummy Hunters, Trailblazer.
 export default [

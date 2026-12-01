@@ -13,10 +13,10 @@ export default [
     text: 'Use: each other player adds 2 Clank!.', use: [{ othersClank: 2 }] },
 
   // --- Companions, items and actions ---
-  { id: 'smoke_bomb', name: 'Smoke Bomb', kind: 'companion', tags: ['action'], set, qty: 2, cost: 2, points: 0,
+  { id: 'hush_powder', name: 'Hush Powder', kind: 'companion', tags: ['action'], set, qty: 2, cost: 2, points: 0,
     text: '+1 Boot. -1 Clank!. The dragon loses your scent.', play: [{ boots: 1, clank: -1 }, { clearScent: true }] },
   { id: 'dragon_spotter', name: 'Dragon Spotter', kind: 'companion', tags: ['companion'], set, qty: 1, cost: 3, points: 1,
-    text: "+1 Skill. +1 Boot. See the dragon's next move this turn.", play: [{ skill: 1, boots: 1 }, { flag: 'foreseeDragon' }] },
+    text: "+1 Skill. +1 Boot. See the dragon's path this turn.", play: [{ skill: 1, boots: 1 }, { flag: 'foreseeDragon' }] },
   { id: 'scale_cloak', name: 'Scale Cloak', kind: 'companion', tags: ['equipment'], set, qty: 1, cost: 5, points: 2,
     text: '+1 Boot. -2 Clank!. The dragon loses your scent.', play: [{ boots: 1, clank: -2 }, { clearScent: true }] },
 ];

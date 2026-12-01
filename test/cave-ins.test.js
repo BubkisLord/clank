@@ -131,3 +131,120 @@ test('Explosives can only be acquired (and so used) in the Depths', () => {
   p.room = g.board.rooms.find((r) => r.depths).id;
   assert.ok(g.legalFor(p).acquirable.includes(0), 'fine in the Depths');
 });
+
+test('dragon attacks keep at most 6 tunnels collapsed (7 on the big map): one more reopens the oldest', () => {
+  for (const [large, max] of [[false, 6], [true, 7]]) {
+    const g = new Game('CAP');
+    g.addPlayer('A'); g.addPlayer('B');
+    g.setOption('caveIns', true); if (large) g.setOption('largeParty', true);
+    g.start();
+    const first = [];
+    for (let i = 0; i < max + 3; i++) {
+      g.caveIn({});
+      if (i === 0) first.push(...g.rubble);
+      assert.ok(collapsed(g.board).length <= max, `never more than ${max} (large: ${large})`);
+      if (i === max) assert.ok(!g.board.tunnels[first[0]][2]?.collapsed, 'the first collapse has reopened');
+    }
+    assert.equal(collapsed(g.board).length, max);
+    assert.ok(g.logs.some((l) => /The rubble shifts/.test(l.t)));
+  }
+});
+
+test('cards cave tunnels in past the cap without reopening any; later attacks clear two at a time back to it', () => {
+  const g = new Game('CAP2');
+  g.addPlayer('A'); g.addPlayer('B');
+  g.setOption('caveIns', true);
+  g.start();
+  const max = 6;
+  for (let i = 0; i < max; i++) g.caveIn({});
+  assert.equal(collapsed(g.board).length, max);
+  const before = collapsed(g.board).length;
+  let extra = 0;
+  for (let i = 0; i < 4 && caveInCandidates(g.board).length; i++, extra++) g.caveIn(null);
+  assert.ok(extra >= 2, 'the test map has room for card cave-ins');
+  assert.equal(collapsed(g.board).length, before + extra, 'a card cave-in reopens nothing');
+  assert.ok(!g.logs.some((l) => /The rubble shifts/.test(l.t)));
+  for (let i = 0; i < 6; i++) {
+    const n = collapsed(g.board).length;
+    if (!caveInCandidates(g.board).length) break;
+    g.caveIn({});
+    assert.equal(collapsed(g.board).length, n + 1 > max ? Math.max(max, n - 1) : n + 1, 'one comes down, up to two old ones open');
+  }
+  assert.equal(collapsed(g.board).length, max, 'back at the cap');
+});
+
+test('countdown attacks bring nothing down; other attacks still do', () => {
+  const g = newGame(2);
+  g.dragonAttack(1, 'countdown');
+  assert.equal(collapsed(g.board).length, 0);
+  g.dragonAttack(0, 'dungeon row');
+  assert.equal(collapsed(g.board).length, 1);
+});
+
+test('new Cave-ins cards: Mole Gloves dig through rubble, Salvager pays for it, Tunnel Wyrm clears the oldest', () => {
+  const g = newGame(2);
+  const p = g.currentPlayer();
+  g.caveIn(null); g.caveIn(null);
+  const [oldest, newer] = g.collapsedTunnels();
+  const [a, b] = g.board.tunnels[oldest];
+  p.room = a;
+  assert.ok(!g.legalFor(p).moves.some((m) => m.to === b), 'rubble blocks the way');
+  // Mole Gloves: +1 Boot, then dig through for 2 Boots in all
+  p.hand.push({ uid: 'mg', id: 'mole_gloves' });
+  const settle = () => { while (g.pending) g.act(g.pending.pid, { type: 'resolve', value: g.pending.options[0].value }); };
+  g.turn.boots = 5;
+  g.act(p.id, { type: 'play', uid: 'mg' });
+  const dig = g.legalFor(p).moves.find((m) => m.dig === oldest);
+  const [x, y, o = {}] = g.board.tunnels[oldest];
+  assert.ok(dig && dig.ok && dig.to === b && dig.cost === (o.boots || 1) + 1 + (g.board.room(a).flooded && g.board.room(b).flooded ? 1 : 0), 'a dig move costing 1 extra Boot');
+  if (!g.legalFor(p).moves.some((m) => m.to === b && m.dig === undefined)) { g.act(p.id, { type: 'move', to: b }); settle(); assert.equal(p.room, b); }
+  else g.reopen(oldest); // an open tunnel also leads there: the move would take that one
+  assert.ok(!g.board.tunnels[oldest][2]?.collapsed, 'digging clears the tunnel');
+  // Salvager: +1 Gold per collapsed tunnel (one left)
+  const gold = p.gold;
+  p.hand.push({ uid: 'sv', id: 'salvager' });
+  g.act(p.id, { type: 'play', uid: 'sv' }); settle();
+  assert.equal(p.gold, gold + 1);
+  // Tunnel Wyrm's defeat reopens the oldest rubble anywhere
+  g.dungeonRow[0] = { uid: 'tw', id: 'tunnel_wyrm' };
+  g.turn.swords = 3;
+  g.act(p.id, { type: 'fight', slot: 0 }); settle();
+  assert.ok(!g.board.tunnels[newer][2]?.collapsed);
+  assert.equal(collapsed(g.board).length, 0);
+});
+
+test('Demolition Charge: pick a room, then a room next to it, and that tunnel caves in', () => {
+  const g = newGame(2);
+  const p = g.currentPlayer();
+  const before = collapsed(g.board).length;
+  g.queueFront(p, [{ collapseAnywhere: true }], null); g.process();
+  assert.equal(g.pending.kind, 'blastFrom');
+  const firsts = g.pending.options;
+  assert.ok(firsts.some((o) => !g.board.room(o.room).depths), 'surface rooms can be picked too');
+  const a = firsts[0].room;
+  g.act(p.id, { type: 'resolve', value: firsts[0].value });
+  assert.equal(g.pending.kind, 'blast');
+  const seconds = g.pending.options;
+  for (const o of seconds) assert.ok(g.board.connectedRooms(a).includes(o.room) || g.board.tunnels.some(([x, y]) => (x === a && y === o.room) || (y === a && x === o.room)), 'only rooms next to the first');
+  const b = seconds[0].room;
+  g.act(p.id, { type: 'resolve', value: seconds[0].value });
+  assert.equal(collapsed(g.board).length, before + 1);
+  assert.ok(g.board.tunnels.some(([x, y, o]) => o?.collapsed && ((x === a && y === b) || (x === b && y === a))), 'the tunnel between the two rooms is down');
+  assert.ok(g.logs.at(-1).t.includes('caves in'));
+});
+
+
+test('a teleport goes through a collapsed tunnel; walking does not', () => {
+  const g = newGame(2);
+  g.dragonAttack(0, 'test');
+  const [[a, b]] = collapsed(g.board);
+  const p = g.currentPlayer();
+  p.room = a;
+  g.rooms[b] = { artifact: null, majorSecret: null, minorSecrets: [], monkeyIdols: 0 };
+  p.hand = []; g.turn.teleports = 1;
+  const L = g.legalFor(p);
+  assert.ok(!L.moves.some((m) => m.to === b), 'no walking through rubble');
+  assert.ok(L.teleports.includes(b), 'teleport target');
+  g.act(p.id, { type: 'teleport', to: b });
+  assert.equal(p.room, b);
+});

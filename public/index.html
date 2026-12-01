@@ -33,7 +33,10 @@
       <div id="openGames"></div>
       <p id="lobbyError" class="error"></p>
       <button id="learnBtn" class="learn-btn" title="Learn the game in a guided match against an easy bot">🎓 Learn to play <span class="muted">— a guided game, plus lessons on each modifier</span></button>
-      <button id="workshopBtn" class="workshop-btn" title="Clone and edit decks, or create new cards">🛠 Deck Workshop <span class="muted">— clone decks, edit and invent cards</span></button>
+      <div class="lobby-tools">
+        <button id="recordBtn" class="workshop-btn" title="Your wins, escapes and scores in finished games">📊 Your record</button>
+        <button id="workshopBtn" class="workshop-btn" title="Clone and edit decks, or create new cards">🛠 Deck Workshop</button>
+      </div>
     </div>
   </section>
 
@@ -105,10 +108,13 @@
     <header id="topbar">
       <div id="logo">Clank<span>!</span></div>
       <div id="players"></div>
-      <div id="dragon"></div>
-      <button id="callEnd" class="top-btn hidden" title="Ask everyone to end the game now (more than half of the players must agree)">⏹ End game</button>
-      <button id="leaveWatch" class="top-btn hidden" title="Stop watching and go back to the tavern">👁 Stop watching</button>
-      <button class="theme-btn" data-theme-toggle title="Switch between dark and light (parchment) theme">☀</button>
+      <div class="top-right">
+        <div id="dragonBag" class="bag"></div>
+        <div id="dragon"></div>
+        <button id="callEnd" class="top-btn hidden" title="Ask everyone to end the game now (more than half of the players must agree)">⏹ End game</button>
+        <button id="leaveWatch" class="top-btn hidden" title="Stop watching and go back to the tavern">👁 Stop watching</button>
+        <span class="top-btns"><button class="theme-btn" data-theme-toggle title="Switch between dark and light (parchment) theme">☀</button><button class="theme-btn" data-sound-toggle title="Turn sound effects off">🔊</button></span>
+      </div>
     </header>
     <div id="mainArea">
       <div id="boardWrap" class="pane tab-map">
@@ -152,9 +158,11 @@
     <div id="endVote" class="hidden" role="dialog" aria-live="polite"></div>
     <div id="huntAlert" class="hidden" role="alertdialog" aria-live="assertive"></div>
     <div id="heardNote" class="hidden" role="status" aria-live="polite"></div>
+    <div id="nudgeNote" class="hidden" role="alert"></div>
     <div id="toast" class="hidden"></div>
   </section>
 </div>
+<div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="profileTitle"><div class="modal-box wide"><h3 id="profileTitle"></h3><div id="profileBody"></div></div></div>
 <div id="confirm" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="confirmText"><div class="modal-box confirm-box"><p id="confirmText"></p><div class="confirm-btns"><button id="confirmNo" class="defer">Cancel</button><button id="confirmYes" class="primary">OK</button></div></div></div>
 <div id="dlBackdrop"></div>
 <aside id="dlSheet" aria-label="Cards left in the Dungeon Deck">
@@ -169,8 +177,11 @@
 <div id="tutRing" class="hidden" aria-hidden="true"></div>
 <aside id="tutPanel" class="hidden" role="dialog" aria-live="polite" aria-labelledby="tutTitle"></aside>
 <button id="tutResume" class="hidden" title="Show the tutorial tips again">🎓 Tutorial</button>
+<script src="sound.js"></script>
+<script src="profile.js"></script>
 <script src="app.js"></script>
 <script src="tutorial.js"></script>
 <script src="decks.js"></script>
+<script src="gamepad.js"></script>
 </body>
 </html>

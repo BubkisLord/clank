@@ -639,10 +639,47 @@ function dragonStepShown() {
   else { dt.room = walk.room; dt.hidden = walk.room == null || undefined; }
   render();
 }
+// A panel whose content just changed (a row of options appearing, a player joining) grows or shrinks
+// smoothly from its old height instead of jumping.
+function animateHeight(el, from) {
+  // while it runs the panel has the class 'animating': its content is clipped and its footer rides the moving bottom edge
+  clearTimeout(el.hTimer);
+  el.style.transition = ''; el.style.height = ''; el.classList.remove('animating');
+  const to = el.offsetHeight;
+  if (Math.abs(to - from) < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.classList.add('animating'); el.style.height = `${from}px`;
+  void el.offsetHeight; // start from the old height
+  el.style.transition = 'height .28s ease'; el.style.height = `${to}px`;
+  el.hTimer = setTimeout(() => { el.style.transition = ''; el.style.height = ''; el.classList.remove('animating'); }, 300);
+}
+// Where each row of the waiting room sits, relative to the panel: option rows by their label, seats by player.
+// The panel is centred on the page, so its own top moves as it grows; only movement inside it counts.
+function waitRowPositions() {
+  const top = $('waitPanel').getBoundingClientRect().top, out = new Map();
+  let label = '', i = 0;
+  for (const el of $('options').children) {
+    if (el.classList.contains('opt-l')) { label = el.textContent; i = 0; }
+    out.set(`o:${label}:${i++}`, { el, top: el.getBoundingClientRect().top - top });
+  }
+  for (const li of $('waitPlayers').children) out.set(`p:${li.querySelector('[data-profile]')?.dataset.profile || li.className}`, { el: li, top: li.getBoundingClientRect().top - top });
+  return out;
+}
+// After a render: rows that moved slide from where they were, and rows that just appeared fade in once the
+// panel has opened up for them, so nothing jumps or shows up cut off by the panel's growing edge.
+function settleWaitRows(before) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  for (const [key, { el, top }] of waitRowPositions()) {
+    const was = before.get(key);
+    if (!was) { el.classList.add('enter'); continue; }
+    const d = was.top - top;
+    if (Math.abs(d) > 1) el.animate([{ transform: `translateY(${d}px)` }, { transform: 'none' }], { duration: 280, easing: 'ease' });
+  }
+}
 function render() {
   if (!state) return;
   $('lobby').classList.add('hidden');
   if (state.phase === 'lobby') {
+    const panel = $('waitPanel'), shown = !$('waiting').classList.contains('hidden'), h0 = shown ? panel.offsetHeight : 0, rowsBefore = shown ? waitRowPositions() : null;
     $('waiting').classList.remove('hidden'); $('game').classList.add('hidden');
     $('waitCode').textContent = state.code;
     $('shareLink').textContent = `${location.origin}/?g=${state.code}`;
@@ -685,13 +722,14 @@ function render() {
     if ($('dragonSeatSel')) $('dragonSeatSel').onchange = (e) => send({ type: 'option', key: 'dragonSeat', value: e.target.value });
     $('options').querySelectorAll('[data-addon]').forEach((b) => { b.onchange = () => { const next = new Set(chosen); if (b.checked) next.add(b.dataset.addon); else next.delete(b.dataset.addon); send({ type: 'option', key: 'addons', value: [...next] }); }; });
     const mods = o.modifiers || {};
-    $('modifiers').innerHTML = `<h3>Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''} ${id === 'largeParty' ? 'wide' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${id === 'darkness' && playableOn(o) ? 'disabled title="A playable dragon needs Darkness"' : dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
+    $('modifiers').innerHTML = `<h3 class="wait-h">Modifiers</h3>` + MODIFIERS.map(([id, label, about]) => `<label class="mod ${mods[id] ? 'on' : ''} ${id === 'largeParty' ? 'wide' : ''}" title="${esc(about)}"><input type="checkbox" data-mod="${id}" ${mods[id] ? 'checked' : ''} ${id === 'darkness' && playableOn(o) ? 'disabled title="A playable dragon needs Darkness"' : dis}><span><b>${label}</b><small>${esc(about)}</small></span></label>`).join('')
       + (host ? '<p class="muted">Picking a deck or add-on switches on what it asks for.</p>' : '')
-      + `<h3>Secrets</h3><label class="mod wide ${o.extraSecrets ? 'on' : ''}" title="${esc(EXTRA_SECRETS)}"><input type="checkbox" data-opt-check="extraSecrets" ${o.extraSecrets ? 'checked' : ''} ${dis}><span><b>Extra secrets</b><small>More secret tokens, mixed in with the rulebook's.</small></span></label>`
+      + `<h3 class="wait-h">Secrets</h3><label class="mod wide ${o.extraSecrets ? 'on' : ''}" title="${esc(EXTRA_SECRETS)}"><input type="checkbox" data-opt-check="extraSecrets" ${o.extraSecrets ? 'checked' : ''} ${dis}><span><b>Extra secrets</b><small>More secret tokens, mixed in with the rulebook's.</small></span></label>`
       + `<p class="muted">${esc(secretPoolNote(o))}</p>`;
     $('modifiers').querySelectorAll('[data-opt-check]').forEach((el) => { el.onchange = () => send({ type: 'option', key: el.dataset.optCheck, value: el.checked }); });
     $('modifiers').querySelectorAll('[data-mod]').forEach((el) => { el.onchange = () => send({ type: 'option', key: el.dataset.mod, value: el.checked }); });
     $('options').querySelectorAll('[data-opt]').forEach((b) => { b.onclick = () => send({ type: 'option', key: b.dataset.opt, value: b.dataset.opt === 'dragonPresence' ? b.dataset.val === '1' : b.dataset.val }); });
+    if (shown) { settleWaitRows(rowsBefore); animateHeight(panel, h0); }
     return;
   }
   $('waiting').classList.add('hidden'); $('game').classList.remove('hidden');

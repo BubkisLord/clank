@@ -444,7 +444,6 @@ table.score td:first-child, table.score th:first-child { text-align:left; font-f
 #flash.on { animation:flash 1.4s ease-out; }
 @keyframes flash { 0% { opacity:0; } 12% { opacity:1; } 100% { opacity:0; } }
 @media (prefers-reduced-motion: reduce) { #flash.on { animation:none; } }
-#waiting .scroll-panel { width:min(680px, 100%); }
 /* an empty seat: the whole dashed row is the button */
 #waitPlayers li.addbot { background:none; border:none; padding:0; }
 #waitPlayers li.addbot button { width:100%; padding:9px 12px; background:rgba(255,248,230,.35); border:1.5px dashed #b99a66; border-radius:4px; box-shadow:none; color:var(--parch-muted); font-size:12px; letter-spacing:1px; text-transform:uppercase; }
@@ -932,23 +931,60 @@ html:not(.dark) .dl-row:hover, html:not(.dark) .dl-row.open { background:rgba(0,
 @keyframes dragonPath { to { stroke-dashoffset:-11; } }
 @media (prefers-reduced-motion: reduce) { .dragon-path { animation:none; } }
 
-/* lobby: map modifiers beside the main panel */
-.wait-row { display:flex; gap:18px; align-items:flex-start; justify-content:center; width:100%; flex-wrap:wrap; }
-#waiting .wait-row > .scroll-panel:first-child { flex:0 1 620px; }
-#modifiers { flex:0 1 520px; width:auto; display:grid; grid-template-columns:1fr 1fr; gap:8px; align-content:start; }
-#modifiers h3, #modifiers p { grid-column:1 / -1; }
+/* waiting room: one panel, the crew and game on the left and the rules on the right, Begin along the bottom */
+#waiting .wait-panel { width:min(1120px, 100%); padding:26px 30px; gap:0; }
+.wait-cols { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:0 32px; }
+.wait-col { display:flex; flex-direction:column; gap:22px; min-width:0; }
+#modifiers.wait-col { padding-left:32px; border-left:1px solid #c9b282; }
+html.dark #modifiers.wait-col { border-left-color:var(--stone-line); }
+.wait-panel.animating { overflow:hidden; }
+@keyframes waitEnter { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+#waiting .enter { animation:waitEnter .24s ease .16s both; }
+@media (prefers-reduced-motion: reduce) { #waiting .enter { animation:none; } }
+.wait-cols { flex:1 1 auto; min-height:0; } .wait-panel.animating .wait-cols { overflow:hidden; } /* Begin follows the panel's edge as it grows or shrinks */
+.wait-foot { flex:none; display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:24px; padding-top:20px; border-top:1px solid #c9b282; }
+html.dark .wait-foot { border-top-color:var(--stone-line); }
+.wait-foot #startBtn { flex:0 0 260px; }
+@media (max-width:900px) {
+  .wait-cols { grid-template-columns:minmax(0, 1fr); gap:24px; }
+  #modifiers.wait-col { padding-left:0; border-left:none; padding-top:24px; border-top:1px solid #c9b282; }
+  html.dark #modifiers.wait-col { border-top-color:var(--stone-line); }
+  .wait-foot { flex-direction:column-reverse; align-items:stretch; } .wait-foot #startBtn { flex:none; }
+}
+.wsec { display:flex; flex-direction:column; gap:10px; }
+.wait-h { margin:0; display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; font-family:var(--caps); letter-spacing:.08em; text-transform:uppercase; font-size:14px; color:var(--gold); }
+.wait-h .muted { font-family:var(--body); text-transform:none; letter-spacing:0; font-size:12.5px; }
+.whint { margin:0; font-size:12.5px; }
+#options { gap:10px 12px; }
+#options select, #options .dd-btn, #options .seg button { height:38px; }
+#options select, #options .dd-btn { padding:0 12px; font-family:var(--body); font-size:15px; font-weight:normal; letter-spacing:0; text-transform:none;
+  background:#f4e9cf; color:var(--parch-ink); border:2px solid #8c6a3c; border-radius:6px; box-shadow:none; }
+html.dark #options select, html.dark #options .dd-btn { background:#18141d; color:var(--text); border-color:var(--stone-line); }
+#options .dd-btn:hover:not(:disabled) { filter:none; border-color:var(--gold-2); }
+#options .deck-pick b, #options .addon-names { font-size:17px; line-height:38px; }
+#options .seg button { background:#f4e9cf; color:var(--parch-muted); border:1px solid #c9b282; box-shadow:none; text-shadow:none; font-size:11px; }
+#options .seg button + button { border-left:none; }
+#options .seg button:hover:not(:disabled):not(.on) { filter:none; color:var(--parch-ink); background:#fbf2dc; }
+#options .seg button.on { background:linear-gradient(#f0bd55, #c78a22); color:#2a1708; border-color:#c78a22; }
+html.dark #options .seg button:not(.on) { background:#18141d; color:var(--muted); border-color:var(--stone-line); }
+html.dark #options .seg button:hover:not(:disabled):not(.on) { background:#221c28; color:var(--text); }
+#modifiers { display:grid; grid-template-columns:1fr 1fr; gap:10px; align-content:start; }
+#modifiers.wait-col { display:grid; }
+#modifiers .wait-h, #modifiers p { grid-column:1 / -1; }
+#modifiers .wait-h ~ .wait-h { margin-top:12px; }
 #modifiers .mod.wide { grid-column:1 / -1; }
-#modifiers h3 { margin:4px 0 0; font-family:var(--caps); letter-spacing:.08em; text-transform:uppercase; font-size:14px; color:var(--gold); }
-#modifiers .mod { display:flex; gap:10px; align-items:flex-start; padding:8px 10px; border:1px solid var(--stone-line); border-radius:6px; cursor:pointer; }
+#modifiers .mod { display:flex; gap:10px; align-items:flex-start; padding:10px 12px; border:1px solid var(--stone-line); border-radius:6px; cursor:pointer; }
 #modifiers .mod.on { border-color:var(--gold-2); background:rgba(227,168,58,.08); }
 #modifiers .mod input { width:16px; height:16px; margin-top:3px; accent-color:var(--gold); flex:none; }
 #modifiers .mod b { display:block; font-weight:normal; font-family:var(--caps); }
 #modifiers .mod small { display:block; color:var(--muted); font-size:12.5px; line-height:1.35; margin-top:2px; }
 #modifiers .mod:has(input:disabled) { cursor:default; }
-#modifiers p { margin:2px 0 0; font-size:12.5px; }
-@media (max-width:1180px) { #modifiers { flex:0 1 620px; } }
+#modifiers p { margin:0; font-size:12.5px; }
 @media (max-width:520px) { #modifiers { grid-template-columns:1fr; } }
 html:not(.dark) #modifiers .mod small { color:var(--parch-muted); }
+html:not(.dark) #modifiers .mod { border-color:#c9b282; background:#fff8e6; }
+html:not(.dark) #modifiers .mod.on { border-color:#c78a22; background:#fdf0cf; }
+html:not(.dark) .wait-h { color:#8a5a12; }
 
 /* workshop: decks and add-ons listed in groups; the pack type switch */
 .ws-group { font-family:var(--caps); font-size:12px; letter-spacing:1px; text-transform:uppercase; color:var(--parch-muted); margin:10px 0 4px; }

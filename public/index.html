@@ -45,16 +45,28 @@
       <h1 class="title">Heist <span id="waitCode"></span></h1>
       <p class="sub">Gathering the crew</p>
     </div>
-    <div class="wait-row">
-    <div class="scroll-panel">
-      <p class="muted">Share this link with the other players (click to copy):</p>
-      <code id="shareLink" class="share" title="Click to copy"></code>
-      <ul id="waitPlayers"></ul>
-      <div id="options"></div>
-      <button id="startBtn" class="primary big">Begin</button>
-      <p class="muted" id="seatHint">2–4 players recommended.</p>
-    </div>
-    <aside id="modifiers" class="scroll-panel"></aside>
+    <div id="waitPanel" class="scroll-panel wait-panel">
+      <div class="wait-cols">
+      <div class="wait-col">
+        <div class="wsec">
+          <h3 class="wait-h">Invite <span class="muted">click the link to copy it</span></h3>
+          <code id="shareLink" class="share" title="Click to copy"></code>
+        </div>
+        <div class="wsec">
+          <h3 class="wait-h">Crew</h3>
+          <ul id="waitPlayers"></ul>
+        </div>
+        <div class="wsec">
+          <h3 class="wait-h">Game</h3>
+          <div id="options"></div>
+        </div>
+      </div>
+      <aside id="modifiers" class="wait-col"></aside>
+      </div>
+      <div class="wait-foot">
+        <p class="muted whint" id="seatHint">2–4 players recommended.</p>
+        <button id="startBtn" class="primary big">Begin</button>
+      </div>
     </div>
   </section>
 
